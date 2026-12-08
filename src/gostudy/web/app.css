@@ -138,6 +138,7 @@ label { font-weight: 600; }
 .board .q-mid circle { fill: var(--best-mid); }
 .board .q-bad circle { fill: var(--best-bad); }
 .board .best text { fill: var(--best-text); font-family: var(--font); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.board .few circle { fill-opacity: 0.5; }
 .board .best-win { font-weight: 700; }
 
 .move-info { font-size: var(--text-sm); font-variant-numeric: tabular-nums; min-block-size: 1.3rem; }
