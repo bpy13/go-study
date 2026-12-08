@@ -95,7 +95,7 @@ tools\autostart.ps1           # register "go-study-serve": starts the server at 
 tools\autostart.ps1 -Run      # start it now through Task Scheduler
 tools\autostart.ps1 -Remove   # turn it off
 
-The same server is also a workspace service (`service.json`: `svc.ps1 status|start|stop -Project go-study -Service server`, task `go-study-server`). Use either the sign-in task above or `svc.ps1 install`, not both: they would start two servers on port 8030.
+The same server is also a workspace service (`service.json`: `svc.ps1 status|start|stop -Project go-study -Service server`, task `go-study-serve`, the same sign-in task that `tools\autostart.ps1` registers). Do not run `svc.ps1 install` as well: the one task is enough, and a second would start two servers on port 8030.
 
 To add a game from the phone, open "Add a game" on the list page, pick an SGF file or paste the text, and tap Save. It is checked, saved in `games/` (never committed) and appears in the list.
 ```

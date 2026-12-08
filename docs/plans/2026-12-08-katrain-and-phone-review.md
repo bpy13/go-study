@@ -158,7 +158,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     effort, with a second pass over every tracked file for personal detail (the repository is
     public); real findings are fixed or listed in `docs/open-items.md`, and the docs match the
     code (wrap-up skill).
-- [ ] **Task 6c: one start-up task for the review server, known to the health watch** (sonnet) (slot 1 only) <!-- task id=6c slot=1 model=sonnet -->
+- [x] **Task 6c: one start-up task for the review server, known to the health watch** (sonnet) (slot 1 only) <!-- task id=6c slot=1 model=sonnet -->
   - Why: Task 6 registered the sign-in task `go-study-serve` and Task 6b added `service.json` without installing its task (it would clash on port 8030). The workspace health watch now reports every round: "go-study server has no scheduled task named go-study-server, so it cannot be watched" (2026-12-08).
   - What: keep exactly one start-up task. Either make `service.json` name the existing task, if the service tool allows a task name, or install the service tool's task and remove `go-study-serve` (and point `tools/autostart.ps1` and the README at the one that stays). The server must still start at sign-in with no window, and the health watch must stop reporting it.
   - Done when: the health check (`.claude/orchestrator/health.ps1`, or the command the README of the service tool names) prints no go-study line, `svc.ps1 status -Project go-study -Service server` works, tests and the scan pass, pushed.
