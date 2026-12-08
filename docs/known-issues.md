@@ -8,3 +8,4 @@
 - The DirectML build stops at once unless the config sets `onnxProvider=directml`; the updater passes it with `-override-config`.
 - The OpenCL build tunes itself the first time it meets a network width: about 6 minutes per width on this PC, stored in `KataGoData\opencltuning\` inside that build's folder. So a first install, and a weekly run that brings a new build, take several minutes longer than the benchmark itself.
 - KataGo resolves relative `-config`/`-model` paths against its working directory, which is the build folder: `gostudy.katago` always passes absolute paths.
+- The personal-detail scan reads any 24+ character run of letters, digits and underscores with a digit in it as a token, so a test name like `test_bs50_and_...` fails it. Keep digits out of long identifiers. And `pytest ... | tail` hides pytest's exit code in a `&&` chain: run the scan on its own before committing.

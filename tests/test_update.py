@@ -282,7 +282,7 @@ def test_each_backend_takes_its_own_newest_release():
     assert {k: b.release for k, b in found.items()} == {"opencl": "v1.18.1", "directml": "v1.18.1"}
 
 
-def test_bs50_and_other_builds_are_not_candidates():
+def test_wide_board_and_other_builds_are_not_candidates():
     rel = [
         {
             "tag_name": "v1.0",
