@@ -23,7 +23,7 @@ from gostudy.engine import Engine, EngineError, read_pointer, version_key
 
 log = logging.getLogger("gostudy.review")
 
-BEST_MOVES = 5
+BEST_MOVES = 5  # moves that keep a full variation; the others keep their first stone only
 PV_LENGTH = 12
 MISTAKES = 10
 ANSWER_TIMEOUT = 900  # seconds to wait for one position; a gpu queue job slows the engine
@@ -50,7 +50,7 @@ def base_query(game: records.Game, moves: list[tuple[str, str]], visits: int) ->
 
 def summarize(msg: dict) -> dict:
     root = msg.get("rootInfo", {})
-    infos = sorted(msg.get("moveInfos", []), key=lambda i: i.get("order", 0))[:BEST_MOVES]
+    infos = sorted(msg.get("moveInfos", []), key=lambda i: i.get("order", 0))
     return {
         "turn": int(msg.get("turnNumber", 0)),
         "winrate": round(float(root.get("winrate", 0.5)), 4),
@@ -62,9 +62,9 @@ def summarize(msg: dict) -> dict:
                 "winrate": round(float(i.get("winrate", 0.5)), 4),
                 "scoreLead": round(float(i.get("scoreLead", 0.0)), 2),
                 "visits": int(i.get("visits", 0)),
-                "pv": list(i.get("pv", []))[:PV_LENGTH],
+                "pv": list(i.get("pv", []))[: PV_LENGTH if n < BEST_MOVES else 1],
             }
-            for i in infos
+            for n, i in enumerate(infos)
         ],
     }
 

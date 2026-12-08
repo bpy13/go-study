@@ -13,6 +13,7 @@ const BOARD_KEY = "gostudy.board";
 const PAD = 0.3; // extra board margin (in cells) on the left and bottom for the coordinates
 const FETCH_MS = 20000;
 const ANALYSE_MS = 330000; // the server waits up to 300 s for one position
+const LOW_VISITS = 25; // KaTrain's default: fewer visits than this and a move is only a dot
 const ASK_DELAY_MS = 180; // stepping quickly through moves asks only for the one stopped at
 const QUICK_VISITS = 40; // a quick first look, then the full one (the server's try_visits)
 const RULES_SGF = {
@@ -485,15 +486,23 @@ function drawBoard(node, a) {
   if (a && a.best.length) {
     const sign = a.toPlay === "B" ? 1 : -1;
     const topLead = a.best[0].scoreLead * sign;
+    // every move the engine returned is drawn, as KaTrain does. A move with very few visits
+    // (KaTrain: under 25) is a small faint dot with no numbers; a weaker move is smaller.
+    const low = Math.min(LOW_VISITS, Math.max(1, Math.round(a.best[0].visits * 0.1)));
     a.best.forEach((b, i) => {
       const at = xy(b.move);
       if (!at || stones.has(b.move)) return;
       const lead = b.scoreLead * sign;
       const wr = a.toPlay === "B" ? b.winrate : 1 - b.winrate;
-      parts.push(el("g", { class: `best ${quality(topLead - lead, i)}` },
-        el("circle", { cx: at[0], cy: at[1], r: 0.48 }),
-        el("text", { class: "best-win", x: at[0], y: at[1] - 0.12, "font-size": 0.36 }, String(Math.round(wr * 100))),
-        el("text", { class: "best-score", x: at[0], y: at[1] + 0.24, "font-size": 0.27 }, signed(lead))));
+      const loss = topLead - lead;
+      const few = i > 0 && b.visits < low;
+      const r = few ? 0.2 : i === 0 || loss < 1 ? 0.48 : loss < 3 ? 0.42 : 0.36;
+      const kids = [el("circle", { cx: at[0], cy: at[1], r })];
+      if (!few) {
+        kids.push(el("text", { class: "best-win", x: at[0], y: at[1] - 0.12, "font-size": r < 0.4 ? 0.3 : 0.36 }, String(Math.round(wr * 100))));
+        kids.push(el("text", { class: "best-score", x: at[0], y: at[1] + 0.24, "font-size": r < 0.4 ? 0.22 : 0.27 }, signed(lead)));
+      }
+      parts.push(el("g", { class: `best ${quality(loss, i)}${few ? " few" : ""}` }, ...kids));
     });
   }
   const nxt = node.children.length && node.children[node.next].move;

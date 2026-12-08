@@ -489,3 +489,46 @@ def test_upload_name_cannot_leave_the_games_folder(api, root, name):
     saved = (root / "games" / r.json()["id"]).resolve()
     assert saved.parent == (root / "games").resolve() and saved.suffix == ".sgf"
     assert not (root / "evil.sgf").exists()
+
+
+# -- every engine move, not five -------------------------------------------------------------
+def _eight_moves(n: int) -> dict:
+    return {
+        "turnNumber": 3,
+        "rootInfo": {"winrate": 0.5, "scoreLead": 1.0, "visits": 400},
+        "moveInfos": [
+            {"move": f"A{k + 1}", "order": k, "winrate": 0.5, "scoreLead": 1.0 - k,
+             "visits": 100 - k, "pv": [f"A{k + 1}", "B2", "C3"]}
+            for k in reversed(range(n))
+        ],
+    }  # fmt: skip
+
+
+def test_a_position_with_more_than_five_moves_keeps_them_all():
+    from gostudy import review
+
+    best = review.summarize(_eight_moves(12))["best"]
+    assert [b["move"] for b in best] == [f"A{k + 1}" for k in range(12)]
+    assert best[0]["pv"] == ["A1", "B2", "C3"] and best[11]["pv"] == ["A12"]  # small answer
+    assert all({"winrate", "scoreLead", "visits"} <= set(b) for b in best)
+
+
+def test_the_phone_page_draws_every_move_it_is_given(root):
+    _, c = client_for(root)
+    with c:
+        script = c.get("/app.js").text
+        css = c.get("/app.css").text
+    assert "a.best.slice" not in script and "a.best.forEach" in script
+    assert "LOW_VISITS" in script and ".few" in css
+
+
+def test_an_old_review_with_five_moves_still_opens(api, root):
+    _, c = api
+    r = wait_review(c, "game19.sgf", visits=7, limit=240)
+    path = next((root / "cache" / "review").glob("*.json"))
+    old = json.loads(path.read_text())
+    for t in old["turns"]:
+        t["best"] = t["best"][:5]
+    path.write_text(json.dumps(old))
+    again = c.get("/api/review", params={"id": "game19.sgf", "visits": 7}).json()
+    assert r.status_code == 200 and again["status"] == "done" and len(again["turns"]) == 7
