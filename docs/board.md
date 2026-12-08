@@ -1,7 +1,6 @@
 # Board: go-study
 
 ## Workers
-- slot 2: Task 7 (end-of-run review), running
 
 ## Ready to build
 

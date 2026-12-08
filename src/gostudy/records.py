@@ -266,7 +266,10 @@ def save_upload(games_dir: Path, name: str, data: bytes) -> tuple[str, bool]:
     root = games_dir.resolve()
     for path in sorted(root.glob("*.sgf")):
         try:
-            if path.stat().st_size == len(data) and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+            if (
+                path.stat().st_size == len(data)
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+            ):
                 return path.name, True
         except OSError:
             continue

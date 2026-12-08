@@ -143,7 +143,9 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     @app.post("/api/games", dependencies=auth)
     async def add_game(request: Request, name: str = "game.sgf"):
         """Save an SGF sent as the raw request body into games/ (checked first, size-limited)."""
-        too_big = HTTPException(413, f"file too large for a game record (limit {records.MAX_BYTES} bytes)")
+        too_big = HTTPException(
+            413, f"file too large for a game record (limit {records.MAX_BYTES} bytes)"
+        )
         if int(request.headers.get("content-length") or 0) > records.MAX_BYTES:
             raise too_big
         data = bytearray()

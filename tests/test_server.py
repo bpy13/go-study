@@ -223,7 +223,7 @@ def test_review_asked_during_an_update_is_cached_under_the_engine_that_answered(
 def test_failed_review_stays_failed_until_asked_again(tmp_path, monkeypatch):
     from gostudy import review
 
-    monkeypatch.setattr(review, "ANSWER_TIMEOUT", 0.3)
+    monkeypatch.setattr(review, "ANSWER_TIMEOUT", 3)
     monkeypatch.setattr(review, "RETRIES", 0)
     root = make_root(tmp_path, {"silent": True})
     log = root / "engine" / "fake-build" / "queries.log"
@@ -231,6 +231,10 @@ def test_failed_review_stays_failed_until_asked_again(tmp_path, monkeypatch):
     with c:
         r = wait_review(c, "nine.sgf")
         assert r.status_code == 503 and "no answer" in r.json()["error"]
+        end = time.monotonic() + 20  # the fake reads the terminate line when it gets to it
+        while not (log.exists() and "terminate" in log.read_text()):
+            assert time.monotonic() < end
+            time.sleep(0.05)
         sent = log.read_text().splitlines()
         assert json.loads(sent[-1])["action"] == "terminate"
         for _ in range(3):  # the page polls: no new query each time
