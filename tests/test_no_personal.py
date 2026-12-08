@@ -1,6 +1,7 @@
 """Scan every git-tracked file for personal details (this repository is public)."""
 
 import getpass
+import json
 import os
 import re
 import subprocess
@@ -57,9 +58,23 @@ def user_names() -> set[str]:
     return {n for n in names if len(n) >= 4 and n.lower() not in GENERIC_ACCOUNTS}
 
 
+def owner_names() -> set[str]:
+    """The owner's first name(s), read from `local.json` (key `owner_first_name`, a string or a list)
+    or the environment variable GOSTUDY_OWNER_NAME (comma-separated). Never written in the repo."""
+    names: set[str] = set()
+    try:
+        value = json.loads((ROOT / "local.json").read_text(encoding="utf-8")).get("owner_first_name", [])
+        names.update([value] if isinstance(value, str) else list(value))
+    except (OSError, ValueError, AttributeError):
+        pass
+    names.update(os.environ.get("GOSTUDY_OWNER_NAME", "").split(","))
+    return {n.strip() for n in names if n.strip()}
+
+
 def scan_text(path: str, text: str, allow: list[tuple[str, re.Pattern]]) -> list[str]:
     problems = []
     names = [re.compile(rf"\b{re.escape(n)}\b") for n in user_names()]
+    owners = [re.compile(rf"(?i)\b{re.escape(n)}\b") for n in owner_names()]
     is_fixture = path.startswith("tests/fixtures/")
     for no, line in enumerate(text.splitlines(), 1):
         hits = []
@@ -73,6 +88,9 @@ def scan_text(path: str, text: str, allow: list[tuple[str, re.Pattern]]) -> list
         for pat in names:
             for m in pat.finditer(line):
                 hits.append(("Windows user name", m.group()))
+        for pat in owners:
+            for m in pat.finditer(line):
+                hits.append(("owner's first name", m.group()))
         for label, found in hits:
             if any(p == path and rx.search(found) for p, rx in allow):
                 continue
@@ -131,3 +149,14 @@ def test_bare_real_user_name_fails(monkeypatch):
     monkeypatch.setenv("USERNAME", "alexander")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/x/alexander")))
     assert scan_text("x.txt", "written by alexander", [])
+
+
+def test_owner_name_rule(monkeypatch):
+    monkeypatch.setenv("GOSTUDY_OWNER_NAME", "Zed")
+    assert scan_text("x.txt", "written by zed", [])
+    assert not scan_text("x.txt", "zedlike", [])
+
+
+def test_owner_name_rule_status():
+    if not owner_names():
+        print("owner first-name rule SKIPPED: no local.json owner_first_name and no GOSTUDY_OWNER_NAME")

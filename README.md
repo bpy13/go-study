@@ -59,3 +59,10 @@ tools\update.ps1 -Rollback   # engine/network back to the previous version
 ```
 
 To go back to an older KaTrain by hand: `pip install katrain==<version>`, then `tools\katrain.ps1`.
+
+## Personal-detail scan
+
+`tests/test_no_personal.py` fails on personal details in tracked files. To also catch the owner's first
+name, put it in the untracked `local.json` (`{"owner_first_name": "..."}`) or set the environment
+variable `GOSTUDY_OWNER_NAME`. A clone without either skips that one rule and the test output says so
+(run `pytest -s`); the other checks still run.

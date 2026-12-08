@@ -4,7 +4,7 @@ Approved by the owner, 2026-12-08 ("then still proceed to build the repo that in
 phone screen/app feature").
 
 ## Goal
-the owner reviews his own Go games: on the PC in KaTrain, on his phone through a page served by the
+The owner reviews his own Go games: on the PC in KaTrain, on his phone through a page served by the
 PC. The KataGo engine, its network and KaTrain keep themselves up to date.
 
 ## Approach
@@ -41,7 +41,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     address in a scratch file makes the scan fail (show it, then remove it).
 
 - [x] **Task 1b: the personal-detail scan fails on GitHub because the build machine's user is called "runner"** (sonnet) <!-- task id=1b model=sonnet -->
-  - Why: every CI run since Task 1 fails (`tests/test_no_personal.py`: "docs/known-issues.md:3: Windows user name: runner"). The scan reads the current machine's user name and searches for it as a word; on GitHub Actions that name is the common word "runner". the owner, 2026-12-08: "Also CI for go-study is failing".
+  - Why: every CI run since Task 1 fails (`tests/test_no_personal.py`: "docs/known-issues.md:3: Windows user name: runner"). The scan reads the current machine's user name and searches for it as a word; on GitHub Actions that name is the common word "runner". The owner, 2026-12-08: "Also CI for go-study is failing".
   - What: make the user-name check mean what it should: the name of the PC user must not appear. Keep the check for any `Users\<name>` or `/Users/<name>` or `/home/<name>` path whatever the name. Search for the current user's name as a bare word only when it is not a generic account name (`runner`, `root`, `user`, `admin`, `administrator`, `ubuntu`, `codespace`, `vscode`) and has at least 4 letters; say so in the scan's docstring. Add tests: a planted `Users\<name>` path fails under any user name; the word "runner" in a document passes when the user is `runner`; a planted bare real-looking user name fails. Do not weaken any other rule and do not reword documents to dodge the scan.
   - Done when: pytest and ruff pass locally and the CI run on the pushed commit is green (wait for it and say its run id).
 
@@ -88,7 +88,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
 
 ## Milestone 2: Phone review page
 
-- [ ] **Task 3b: no personal detail anywhere in this public repo, the owner's first name included** (sonnet) <!-- task id=3b model=sonnet -->
+- [x] **Task 3b: no personal detail anywhere in this public repo, the owner's first name included** (sonnet) <!-- task id=3b model=sonnet -->
   - Why: the owner, 2026-12-08: "there should never be any personal info from public repo". The docs still call the owner by his first name (decisions, plan, CLAUDE.md, README, board), which the scan does not catch.
   - What: replace the first name everywhere in the working tree with "the owner" (quotes stay as quotes, attributed to "the owner"); add a scan rule that fails on that first name as a whole word, reading the name from an untracked local file (`local.json`, already ignored) or an environment variable so the name itself is never written into the repo or the test, and say in the README how a clone without that file behaves (rule skipped, said in the test output). Check commit messages and author fields in the history for the name or any other personal detail and LIST what you find in the Result; do not rewrite history (that needs the owner's word). Check the GitHub repo description and topics too.
   - Done when: a search of the working tree for the first name finds nothing, pytest and ruff pass, CI is green, and the Result lists any history findings.
