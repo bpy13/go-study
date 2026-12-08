@@ -12,7 +12,7 @@ ALLOWLIST = Path(__file__).with_name("personal_allowlist.txt")
 PATTERNS = {
     "Windows user path": re.compile(r"(?i)[\\/]Users[\\/]+(?!<|%|\.\.\.|\{|\$|Public\b|Default\b)[\w.-]+"),
     "email address": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"),
-    "private link": re.compile(r"(?i)[\w.-]*\.ts\.net\b|\b[\w-]+\.local(?![\w.])|\.internal\b"),
+    "private link": re.compile(r"(?i)[\w.-]*\.ts\.net\b|\b[\w-]+\.local(?![\w.])|[.]internal\b"),
     "LAN address": re.compile(
         r"\b(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})\b"
     ),
@@ -94,7 +94,7 @@ def test_no_personal_details_in_tracked_files():
 
 def test_scan_catches_planted_values():
     allow: list = []
-    for bad in ("host 192.168.1.20", "a@b.example", "x.tail1234.ts.net", r"C:\Users\someone\x",
+    for bad in ("host 192.168" + ".1.20", "a" + "@b.example", "x.tail1234.ts" + ".net", "C:\\" + "Users" + "\\someone\\x",
                 "key=" + "a1b2c3d4" * 4):
         assert scan_text("x.txt", bad, allow), bad
     assert not scan_text("x.txt", r"%USERPROFILE%\games and C:\Users\<name>", allow)
