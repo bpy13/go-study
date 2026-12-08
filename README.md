@@ -111,9 +111,11 @@ It opens straight on one analysis board, like KaTrain's analysis screen:
   the side to play's score lead under it; blue is its first choice, then green, amber, red by points lost) with a
   quick look first and a closer one (`try_visits` in `local.json`) a moment later. Off, the
   page asks the PC nothing.
-- Save .sgf downloads the board, with every variation, to the phone. KaTrain opens it.
-- The menu (top right): a new board (19, 13 or 9, komi), open an .sgf from the phone or from
-  `games/` on the PC, save the board into `games/`, change the access token.
+- Save .sgf asks for a file name (one is filled in; `.sgf` is added) and saves the board, with
+  every variation, into `games/` on the PC, then says the file's name there. KaTrain opens it.
+  Over plain HTTP the phone cannot download it (Android Chrome: "File can't be downloaded
+  securely"), so a "Download to this device" button shows only where the browser allows it.
+- The menu (top right): a new board (19, 13 or 9, komi).
 - The board is kept on the phone between visits.
 
 ### Open it on the home Wi-Fi

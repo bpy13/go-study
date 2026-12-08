@@ -56,6 +56,7 @@
       <button id="save-sgf" class="primary" type="button">Save .sgf</button>
     </div>
     <p id="engine-status" class="muted small" role="status" aria-live="polite"></p>
+    <p id="save-status" class="muted small" role="status" aria-live="polite"></p>
   </main>
 
   <!-- The small menu: everything that is not the board. -->
@@ -82,26 +83,25 @@
       <button class="primary" type="submit">Start a new board</button>
     </form>
 
-    <div class="stack card">
-      <h3>Open a game</h3>
-      <label for="open-file">.sgf file from this phone</label>
-      <input id="open-file" name="file" type="file" accept=".sgf,application/x-go-sgf,text/plain">
-      <details id="pc-games">
-        <summary>From the games folder on the PC</summary>
-        <label class="visually-hidden" for="search">Search games</label>
-        <input id="search" name="search" type="search" placeholder="Search name, date"
-          autocomplete="off" enterkeyhint="search">
-        <p id="list-status" class="muted small" aria-live="polite"></p>
-        <ul id="games" class="game-list"></ul>
-      </details>
-      <p id="open-status" class="muted small" role="status" aria-live="polite"></p>
-    </div>
+  </dialog>
 
-    <div class="stack card">
-      <button id="save-pc" class="secondary" type="button">Save to the PC's games folder</button>
-      <p id="save-pc-status" class="muted small" role="status" aria-live="polite"></p>
-      <button id="forget-token" class="link" type="button">Use a different access token</button>
-    </div>
+  <!-- Save .sgf: the owner types the file name; the record goes into games/ on the PC. -->
+  <dialog id="save-dialog" class="sheet" closedby="any" aria-labelledby="save-title">
+    <form id="save-form" class="stack" novalidate>
+      <div class="sheet-head">
+        <h2 id="save-title">Save .sgf</h2>
+        <button class="icon-button" type="button" data-close aria-label="Close">&#x2715;</button>
+      </div>
+      <label for="save-name">File name</label>
+      <input id="save-name" name="name" type="text" autocomplete="off" autocapitalize="none"
+        spellcheck="false" enterkeyhint="done" maxlength="90" required
+        aria-describedby="save-hint save-error">
+      <p id="save-hint" class="muted small">Saved in the games folder on the PC, with every
+        variation. Letters, digits, spaces, dots, dashes and underscores; .sgf is added.</p>
+      <p id="save-error" class="error" role="alert" hidden></p>
+      <button id="save-submit" class="primary" type="submit">Save on the PC</button>
+      <button id="save-download" class="secondary" type="button" hidden>Download to this device</button>
+    </form>
   </dialog>
 
   <!-- Token: asked once (when the engine or the PC is first needed), then kept on the phone. -->

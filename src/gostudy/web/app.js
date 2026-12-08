@@ -1,8 +1,8 @@
 // The phone page: one analysis board, as on KaTrain's analysis screen.
 // Tap to play (both colours in turn), step back and forward, variations kept; the engine
 // switch shows the PC engine's best moves with win chance and score on the board; "Save .sgf"
-// downloads the board with every variation. Plain JS, no build step. Talks only to this
-// server's /api, with the access token in a header.
+// saves the board, with every variation, into games/ on the PC under a name the owner types.
+// Plain JS, no build step. Talks only to this server's /api, with the access token in a header.
 "use strict";
 
 const COLUMNS = "ABCDEFGHJKLMNOPQRST";
@@ -30,7 +30,6 @@ const state = {
   asking: null, // {node, controller} while a position is with the engine
   askTimer: 0,
   engineError: "",
-  games: null, // the PC's games/ list, loaded when the menu asks for it
 };
 
 // ---------- API ----------
@@ -117,13 +116,6 @@ $("token-form").addEventListener("submit", async (ev) => {
 $("token-dialog").addEventListener("close", () => {
   if (!state.token && state.engineOn) setEngine(false); // no token: a plain board
   afterToken = null;
-});
-
-$("forget-token").addEventListener("click", () => {
-  localStorage.removeItem(TOKEN_KEY);
-  state.token = "";
-  $("menu").close();
-  askToken("", () => { state.engineError = ""; render(); });
 });
 
 // ---------- Go rules ----------
@@ -586,47 +578,104 @@ function toSgf() {
   return `(${out.join("")})\n`;
 }
 
-function fileName() {
+function defaultName() {
   const d = new Date();
   const two = (x) => String(x).padStart(2, "0");
   const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`;
-  const base = (state.board.name || "go-study").replace(/\.sgf$/i, "").replace(/[^\p{L}\p{N} ._-]+/gu, "_").slice(0, 60);
+  const base = (state.board.name || "go-study").replace(/\.sgf$/i, "").replace(/[^\p{L}\p{N} ._-]+/gu, "_")
+    .replace(/^[ ._-]+|[ ._-]+$/g, "").slice(0, 60) || "go-study";
   return `${base} ${stamp}.sgf`;
 }
 
+// The typed name, checked: {name} ending in .sgf, or {error}. The server would replace any
+// other character with "_" and strip the ends; refusing them here keeps the saved name as typed.
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+function checkName(raw) {
+  let base = String(raw).trim();
+  if (/\.sgf$/i.test(base)) base = base.slice(0, -4).trimEnd();
+  if (!base) return { error: "Type a name for the file." };
+  const bad = [...new Set(base.match(/[^\p{L}\p{N} ._-]/gu) || [])];
+  if (bad.length) {
+    return { error: `A file name cannot hold ${bad.map((c) => `“${c}”`).join(" ")}: use letters, digits, spaces, dots, dashes and underscores.` };
+  }
+  if (/^[ ._-]|[ ._-]$/.test(base)) return { error: "Start and end the name with a letter or a digit." };
+  if (base.length > 80) return { error: `That name is ${base.length} characters: keep it to 80.` };
+  if (RESERVED.test(base)) return { error: `Windows keeps “${base}” for itself: choose another name.` };
+  return { name: `${base}.sgf` };
+}
+
+function saveError(text) {
+  const err = $("save-error");
+  err.textContent = text || "";
+  err.hidden = !text;
+  if (text) $("save-name").focus();
+}
+
 $("save-sgf").addEventListener("click", () => {
-  const blob = new Blob([toSgf()], { type: "application/x-go-sgf" });
-  const url = URL.createObjectURL(blob);
-  const a = el("a", { href: url, download: fileName() });
+  const setup = state.board.setup;
+  if (!state.root.children.length && !(setup.B || []).length && !(setup.W || []).length) {
+    flash("Place some stones first: an empty board is not saved.");
+    return;
+  }
+  $("save-name").value = defaultName();
+  saveError("");
+  // Chrome on Android refuses a download from a page that is not https ("File can't be
+  // downloaded securely"), so the phone download is offered only where the browser allows it.
+  $("save-download").hidden = !window.isSecureContext;
+  $("save-dialog").showModal();
+  const input = $("save-name");
+  input.focus();
+  input.setSelectionRange(0, input.value.length - 4); // the name, not ".sgf"
+});
+
+async function saveOnPc() {
+  const { name, error } = checkName($("save-name").value);
+  if (error) return saveError(error);
+  saveError("");
+  $("save-name").value = name;
+  const button = $("save-submit");
+  button.disabled = true;
+  button.textContent = "Saving…";
+  try {
+    const res = await api(`/api/games?name=${encodeURIComponent(name)}`, {
+      method: "POST", body: new TextEncoder().encode(toSgf()),
+      headers: { "Content-Type": "application/x-go-sgf" },
+    });
+    const where = `the games folder on the PC: games\\${res.id}`;
+    $("save-status").textContent = res.already
+      ? `This board is already saved, unchanged, in ${where}.`
+      : res.id === name
+        ? `Saved in ${where}.`
+        : `${name} was already taken, so it is saved in ${where}.`;
+    $("save-dialog").close();
+  } catch (e) {
+    if (handleAuth(e, saveOnPc)) return;
+    saveError(`Not saved: ${e.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Save on the PC";
+  }
+}
+
+$("save-form").addEventListener("submit", (ev) => { ev.preventDefault(); saveOnPc(); });
+
+$("save-download").addEventListener("click", () => {
+  const { name, error } = checkName($("save-name").value);
+  if (error) return saveError(error);
+  const url = URL.createObjectURL(new Blob([toSgf()], { type: "application/x-go-sgf" }));
+  const a = el("a", { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  flash(`Saved ${fileName()} to this phone's downloads.`);
+  $("save-status").textContent = `Downloaded ${name} to this device.`;
+  $("save-dialog").close();
 });
 
-$("save-pc").addEventListener("click", async () => {
-  const status = $("save-pc-status");
-  status.textContent = "Saving…";
-  try {
-    const res = await api(`/api/games?name=${encodeURIComponent(fileName())}`, {
-      method: "POST", body: new TextEncoder().encode(toSgf()),
-      headers: { "Content-Type": "application/octet-stream" },
-    });
-    status.textContent = res.already ? "The same game is already in the games folder." : `Saved in the games folder as ${res.id}.`;
-    state.games = null;
-  } catch (e) {
-    if (handleAuth(e, () => $("save-pc").click())) return;
-    status.textContent = e.message;
-  }
-});
-
-// ---------- the menu: new game, open a game ----------
+// ---------- the menu: a new board ----------
 $("menu-open").addEventListener("click", () => {
   $("new-komi").value = String(state.board.komi);
   for (const r of document.querySelectorAll('input[name="size"]')) r.checked = Number(r.value) === state.board.size;
-  $("open-status").textContent = "";
-  $("save-pc-status").textContent = "";
   $("menu").showModal();
 });
 
@@ -656,82 +705,6 @@ $("new-form").addEventListener("submit", (ev) => {
   $("menu").close();
   render();
 });
-
-function openRecord(g) {
-  stopAsking();
-  newTree({
-    size: g.size, komi: g.komi, rules: g.rules, setup: g.setup,
-    first: g.first_player || "B", name: g.name || "",
-  });
-  let node = state.root;
-  for (const [colour, p] of g.move_list) {
-    const stones = play(node.stones, colour, p, g.size, false) || node.stones;
-    node = child(node, colour, p, stones);
-  }
-  state.cur = state.root;
-  saveLocal();
-  $("menu").close();
-  render();
-}
-
-$("open-file").addEventListener("change", async () => {
-  const file = $("open-file").files[0];
-  const status = $("open-status");
-  if (!file) return;
-  status.textContent = "Reading…";
-  try {
-    const g = await api("/api/parse", {
-      method: "POST", body: await file.arrayBuffer(),
-      headers: { "Content-Type": "application/octet-stream" },
-    });
-    g.name = g.name && g.name !== "phone" ? g.name : file.name.replace(/\.sgf$/i, "");
-    $("open-file").value = "";
-    openRecord(g);
-  } catch (e) {
-    if (handleAuth(e, () => $("open-file").dispatchEvent(new Event("change")))) return;
-    status.textContent = `That file could not be opened: ${e.message}`;
-  }
-});
-
-$("pc-games").addEventListener("toggle", () => { if ($("pc-games").open) loadGames(); });
-$("search").addEventListener("input", renderGames);
-
-async function loadGames() {
-  if (state.games) return renderGames();
-  $("list-status").textContent = "Loading the games folder…";
-  try {
-    state.games = (await api("/api/games")).games;
-  } catch (e) {
-    if (handleAuth(e, loadGames)) return;
-    $("list-status").textContent = e.message;
-    return;
-  }
-  renderGames();
-}
-
-function renderGames() {
-  const q = $("search").value.trim().toLowerCase();
-  const games = state.games || [];
-  const shown = games.filter((g) => !q || [g.name, g.date, g.id].join(" ").toLowerCase().includes(q));
-  $("list-status").textContent = games.length
-    ? (q ? `${shown.length} of ${games.length} games match.` : `${games.length} game${games.length === 1 ? "" : "s"}.`)
-    : "No .sgf files in the games folder yet.";
-  $("games").replaceChildren(...shown.map((g) => {
-    const b = el("button", { class: "game", type: "button" },
-      el("span", { class: "game-name" }, g.name || g.id),
-      el("span", { class: "game-meta" }, [g.date, `${g.moves} moves`, `${g.size}×${g.size}`].filter(Boolean).join(" · ")));
-    b.addEventListener("click", async () => {
-      $("open-status").textContent = "Opening…";
-      try {
-        openRecord(await api(`/api/game?id=${encodeURIComponent(g.id)}`));
-      } catch (e) {
-        if (handleAuth(e)) return;
-        $("open-status").textContent = e.message;
-      }
-    });
-    return el("li", {}, b);
-  }));
-}
 
 // ---------- start ----------
 $("engine-switch").checked = state.engineOn;

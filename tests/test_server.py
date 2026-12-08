@@ -381,6 +381,34 @@ def test_phone_page_is_served_without_the_token_with_safe_headers(root):
         assert c.get("/api/games").status_code == 401  # the data still needs the token
 
 
+def test_phone_page_menu_is_short_and_save_asks_for_a_name(root):
+    """The owner, 2026-12-09: no "open a game", no "save to the PC's games folder", no "use a
+    different access token" in the menu; Save .sgf asks for the name and saves on the PC."""
+    _, c = client_for(root)
+    with c:
+        page = c.get("/").text
+        script = c.get("/app.js").text
+    for gone in (
+        "Open a game",
+        "open-file",
+        "pc-games",
+        "save-pc",
+        "forget-token",
+        "different access",
+    ):
+        assert gone not in page and gone not in script, gone
+    assert 'id="save-name"' in page and 'id="save-dialog"' in page
+    assert "/api/games?name=" in script and "isSecureContext" in script
+
+
+def test_upload_keeps_a_typed_name_as_it_is(api, root):
+    _, c = api
+    other = NEW_GAME.replace(b"dp", b"cc")
+    r = c.post("/api/games", params={"name": "對局 3月4日 v2.sgf"}, content=other).json()
+    assert r == {"id": "對局 3月4日 v2.sgf", "already": False}
+    assert (root / "games" / r["id"]).read_bytes() == other
+
+
 def test_phone_page_serves_nothing_outside_its_folder(api):
     _, c = api
     for path in (
