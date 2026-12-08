@@ -20,12 +20,12 @@ tools\update.ps1 -Rollback   # back to the previous version (and never switch to
 tools\update.ps1 -Reselect   # benchmark all candidates again and choose afresh
 ```
 
-Downloads come only from KataGo's GitHub releases and katagotraining.org, over HTTPS, with size
-and checksum checks. A new version must pass KataGo's benchmark and a short analysis of a fixed
-position before `engine\current` (a small JSON file naming the build and network) switches; the
-previous version is kept, older ones are deleted, and a failure changes nothing. Everything is
-logged to `logs\update.log`; the measured numbers are in `engine\choice.json` and
-`docs/study-results/engine-benchmark.md`.
+Downloads come only from KataGo's GitHub releases, katagotraining.org and the `katrain` package
+on PyPI, over HTTPS; engine files get size and checksum checks. A new version must pass KataGo's
+benchmark and a short analysis of a fixed position before `engine\current` (a small JSON file
+naming the build and network) switches; the previous version is kept, older ones are deleted, and
+a failure changes nothing. Everything is logged to `logs\update.log`; the measured numbers are in
+`engine\choice.json` and `docs/study-results/engine-benchmark.md`.
 
 Game records, local settings and downloaded engines are never part of this repository.
 

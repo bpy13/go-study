@@ -15,6 +15,10 @@ here; a limit or trap we live with goes in `known-issues.md`. Each item in one p
 - See `docs/plans/2026-12-08-katrain-and-phone-review.md`.
 - Review speed beside a gpu queue job: measure it when a real gpu job next runs beside the server
   and add the column to `docs/study-results/review-speed.md` (Task 4 measured the card alone).
+- `tools\update.ps1 -Rollback` blocks only the build-and-network pair rolled back from: a new
+  network next week with the same bad build is tried again, and only the benchmark and test
+  position stand in its way. Record the bad build and the bad network separately in `skip.json`
+  (end-of-run review, 2026-12-08).
 
 ## Later
 - Play a full game against KataGo on the phone page.

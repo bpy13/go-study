@@ -438,6 +438,15 @@ def _take_lock(p: Paths) -> bool:
     return True
 
 
+def _point_katrain(p: Paths) -> None:
+    """Point KaTrain's engine command at the new engine/current at once, not only when KaTrain is
+    next started through tools/katrain.ps1."""
+    try:
+        katrain.apply_settings(p.root)
+    except Exception as e:  # noqa: BLE001 - the engine switch itself has succeeded
+        log.warning("KaTrain settings not updated: %s: %s", type(e).__name__, e)
+
+
 def run(root: Path, http=None, mode: str = "auto") -> int:
     """Returns 0 when all is well (switched or up to date), 1 when something failed and
     nothing changed, 2 when another update is running."""
@@ -450,11 +459,13 @@ def run(root: Path, http=None, mode: str = "auto") -> int:
     try:
         if mode == "rollback":
             rollback(p)
+            _point_katrain(p)
             return 0
         if mode == "reselect" or read_json(p.current) is None:
             log.info("choosing build and network by benchmark")
             choice = select(p, http)
             log.info("chosen: %s with %s", choice["chosen"]["build"], choice["chosen"]["network"])
+            _point_katrain(p)
             return 0
         log.info("checking for a newer release or network")
         errors = []

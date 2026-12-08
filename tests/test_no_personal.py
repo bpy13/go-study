@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = Path(__file__).with_name("personal_allowlist.txt")
 
 PATTERNS = {
-    "Windows user path": re.compile(r"(?i)[\\/]Users[\\/]+(?!<|%|\.\.\.|\{|\$|Public\b|Default\b)[\w.-]+"),
+    "Windows user path": re.compile(
+        r"(?i)[\\/]Users[\\/]+(?!<|%|\.\.\.|\{|\$|Public\b|Default\b)[\w.-]+"
+    ),
     "home path": re.compile(r"(?i)/home/(?!<|%|\.\.\.|\{|\$)[\w.-]+"),
     "email address": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"),
     "private link": re.compile(r"(?i)[\w.-]*\.ts\.net\b|\b[\w-]+\.local(?![\w.])|[.]internal\b"),
@@ -43,7 +45,16 @@ def load_allowlist() -> list[tuple[str, re.Pattern]]:
     return entries
 
 
-GENERIC_ACCOUNTS = {"runner", "root", "user", "admin", "administrator", "ubuntu", "codespace", "vscode"}
+GENERIC_ACCOUNTS = {
+    "runner",
+    "root",
+    "user",
+    "admin",
+    "administrator",
+    "ubuntu",
+    "codespace",
+    "vscode",
+}
 
 
 def user_names() -> set[str]:
@@ -63,7 +74,9 @@ def owner_names() -> set[str]:
     or the environment variable GOSTUDY_OWNER_NAME (comma-separated). Never written in the repo."""
     names: set[str] = set()
     try:
-        value = json.loads((ROOT / "local.json").read_text(encoding="utf-8")).get("owner_first_name", [])
+        value = json.loads((ROOT / "local.json").read_text(encoding="utf-8")).get(
+            "owner_first_name", []
+        )
         names.update([value] if isinstance(value, str) else list(value))
     except (OSError, ValueError, AttributeError):
         pass
@@ -123,8 +136,13 @@ def test_no_personal_details_in_tracked_files():
 
 def test_scan_catches_planted_values():
     allow: list = []
-    for bad in ("host 192.168" + ".1.20", "a" + "@b.example", "x.tail1234.ts" + ".net", "C:\\" + "Users" + "\\someone\\x",
-                "key=" + "a1b2c3d4" * 4):
+    for bad in (
+        "host 192.168" + ".1.20",
+        "a" + "@b.example",
+        "x.tail1234.ts" + ".net",
+        "C:\\" + "Users" + "\\someone\\x",
+        "key=" + "a1b2c3d4" * 4,
+    ):
         assert scan_text("x.txt", bad, allow), bad
     assert not scan_text("x.txt", r"%USERPROFILE%\games and C:\Users\<name>", allow)
 
@@ -159,4 +177,6 @@ def test_owner_name_rule(monkeypatch):
 
 def test_owner_name_rule_status():
     if not owner_names():
-        print("owner first-name rule SKIPPED: no local.json owner_first_name and no GOSTUDY_OWNER_NAME")
+        print(
+            "owner first-name rule SKIPPED: no local.json owner_first_name and no GOSTUDY_OWNER_NAME"
+        )

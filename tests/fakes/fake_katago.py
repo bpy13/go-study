@@ -1,9 +1,11 @@
 """A fake KataGo for the updater and server tests. It reads behavior.json beside it:
 {"vps": 900, "vps_by_model": {"<part of model name>": 300}, "bench_exit": 0,
- "winrate": 0.48, "move": "R14"}"""
+ "winrate": 0.48, "move": "R14",
+ "silent": false, "delay": 0.0}  (silent: no answer to a review; delay: seconds per turn)"""
 
 import json
 import sys
+import time
 from pathlib import Path
 
 cfg = json.loads((Path(__file__).with_name("behavior.json")).read_text())
@@ -36,6 +38,8 @@ if args[0] == "analysis":
     sent = 0
     for line in sys.stdin:
         q = json.loads(line)
+        with Path(__file__).with_name("queries.log").open("a") as log:
+            log.write(line)
         if "boardXSize" in q and "analyzeTurns" in q:
             moves = q.get("moves", [])
             seen = [p for _, p in q.get("initialStones", [])]
@@ -47,10 +51,13 @@ if args[0] == "analysis":
             if bad:
                 print(json.dumps({"id": q["id"], "error": f"Illegal move {bad}"}), flush=True)
                 continue
+            if cfg.get("silent"):
+                continue
             for t in q["analyzeTurns"]:
                 if crash_after is not None and sent >= crash_after and not marker.exists():
                     marker.write_text("1")
                     sys.exit(1)
+                time.sleep(cfg.get("delay", 0.0))
                 lead = cfg.get("lead", 1.0) - 0.5 * t
                 ans = {
                     "id": q["id"],
@@ -58,10 +65,22 @@ if args[0] == "analysis":
                     "isDuringSearch": False,
                     "rootInfo": {"winrate": 0.5, "scoreLead": lead, "visits": q["maxVisits"]},
                     "moveInfos": [
-                        {"move": "D4", "order": 1, "winrate": 0.4, "scoreLead": lead - 1,
-                         "visits": 3, "pv": ["D4", "Q16"]},
-                        {"move": "C3", "order": 0, "winrate": 0.5, "scoreLead": lead,
-                         "visits": 9, "pv": ["C3", "D4", "E5"]},
+                        {
+                            "move": "D4",
+                            "order": 1,
+                            "winrate": 0.4,
+                            "scoreLead": lead - 1,
+                            "visits": 3,
+                            "pv": ["D4", "Q16"],
+                        },
+                        {
+                            "move": "C3",
+                            "order": 0,
+                            "winrate": 0.5,
+                            "scoreLead": lead,
+                            "visits": 9,
+                            "pv": ["C3", "D4", "E5"],
+                        },
                     ],
                 }
                 print(json.dumps(ans), flush=True)

@@ -20,6 +20,7 @@ gostudy = ["web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]  # test this checkout's code, not wherever the env's editable install points
 
 [tool.ruff]
 line-length = 100

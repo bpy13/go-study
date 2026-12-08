@@ -77,7 +77,9 @@ def add_losses(turns: list[dict], moves: list[tuple[str, str]]) -> list[dict]:
         sign = 1 if colour == "B" else -1
         before, after = turns[t - 1], turns[t]
         turns[t]["move"] = [colour, mv]
-        turns[t]["pointsLost"] = round(max(0.0, sign * (before["scoreLead"] - after["scoreLead"])), 1)
+        turns[t]["pointsLost"] = round(
+            max(0.0, sign * (before["scoreLead"] - after["scoreLead"])), 1
+        )
         turns[t]["winrateLost"] = round(max(0.0, sign * (before["winrate"] - after["winrate"])), 4)
     if turns:
         turns[0]["move"] = None
@@ -106,6 +108,7 @@ class Job:
         self.turns: dict[int, dict] = {}
         self.error = ""
         self.done = False
+        self.result: dict = {}
         self.started = time.monotonic()
         self.seconds = 0.0
 
@@ -123,8 +126,10 @@ class Reviews:
         version = version_key(read_pointer(self.root))
         return self.cache_dir / f"{game.sha256[:32]}-{_slug(version)}-v{visits}.json"
 
-    def review(self, game_id: str, visits: int) -> dict:
-        """The finished review, or the progress of a running one (started if need be)."""
+    def review(self, game_id: str, visits: int, retry: bool = False) -> dict:
+        """The finished review, or the progress of a running one (started if need be). A
+        failed review stays failed (status "error") until the caller asks with retry=True, so
+        polling never restarts it again and again."""
         game = self.library.get(game_id)
         try:
             path = self.cache_path(game, visits)
@@ -136,7 +141,7 @@ class Reviews:
             return data
         with self._lock:
             job = self._jobs.get(str(path))
-            if job is None or job.error:
+            if job is None or (job.error and retry):
                 job = Job(str(path), len(game.moves) + 1)
                 self._jobs[job.key] = job
                 threading.Thread(
@@ -144,8 +149,8 @@ class Reviews:
                 ).start()
         if job.error:
             return {"status": "error", "error": job.error}
-        if job.done and path.exists():
-            return self.review(game_id, visits)
+        if job.done:
+            return {**job.result, "status": "done"}
         done = sorted(job.turns.values(), key=lambda t: t["turn"])
         return {
             "status": "running",
@@ -164,6 +169,7 @@ class Reviews:
             len(game.moves), visits,
         )  # fmt: skip
         query = base_query(game, game.moves, visits)
+        versions = set()  # engines that answered: the engine restarts only between queries
         try:
             for attempt in range(RETRIES + 1):
                 missing = [t for t in range(job.total) if t not in job.turns]
@@ -172,6 +178,7 @@ class Reviews:
                 try:
                     q = {**query, "analyzeTurns": missing}
                     for msg in self.engine.answers(q, len(missing), ANSWER_TIMEOUT):
+                        versions.add(self.engine.version)
                         s = summarize(msg)
                         job.turns[s["turn"]] = s
                 except EngineError as e:
@@ -189,10 +196,19 @@ class Reviews:
                 "turns": turns,
                 "mistakes": mistakes(turns),
             }
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(path)
+            # Saved under the engine that really answered: the weekly update may have switched
+            # engine/current after this review was asked for. Mixed engines: not saved at all.
+            if len(versions) == 1:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                final = (
+                    self.cache_dir / f"{game.sha256[:32]}-{_slug(versions.pop())}-v{visits}.json"
+                )
+                tmp = final.with_name(final.name + ".tmp")
+                tmp.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(final)
+            else:
+                log.info("review %s answered by more than one engine: not cached", game.sha256[:8])
+            job.result = result
             job.done = True
             log.info("review %s done in %.1f s", game.sha256[:8], job.seconds)
         except (EngineError, OSError) as e:

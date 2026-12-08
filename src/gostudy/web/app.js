@@ -233,23 +233,23 @@ function showReviewError(message, retry) {
   p.hidden = false;
 }
 
-async function loadReview(gen) {
+async function loadReview(gen, retry = false) {
   stopPolling();
   const g = state.game;
   let data;
   try {
-    data = await api(`/api/review?id=${encodeURIComponent(g.id)}`);
+    data = await api(`/api/review?id=${encodeURIComponent(g.id)}${retry ? "&retry=1" : ""}`);
   } catch (e) {
     if (gen !== state.gen || handleAuth(e)) return;
     $("progress").hidden = true;
-    showReviewError(`The review could not start: ${e.message}`, () => loadReview(gen));
+    showReviewError(`The review could not start: ${e.message}`, () => loadReview(gen, true));
     return;
   }
   if (gen !== state.gen) return;
   $("review-error").hidden = true;
   if (data.status === "error") {
     $("progress").hidden = true;
-    showReviewError(`The review stopped: ${data.error}`, () => loadReview(gen));
+    showReviewError(`The review stopped: ${data.error}`, () => loadReview(gen, true));
     return;
   }
   const turns = {};

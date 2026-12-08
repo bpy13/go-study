@@ -171,6 +171,18 @@ class Engine:
         with self._lock:
             self._open.pop(qid, None)
 
+    def terminate(self, qid: str) -> None:
+        """Ask KataGo to stop working on a query we gave up on."""
+        with self._lock:
+            if not self._alive():
+                return
+            msg = {"id": f"stop-{qid}", "action": "terminate", "terminateId": qid}
+            try:
+                self._proc.stdin.write(json.dumps(msg) + "\n")
+                self._proc.stdin.flush()
+            except (OSError, ValueError):
+                pass
+
     def answers(self, query: dict, count: int, timeout: float):
         """Yield `count` answers to one query (one per analysed turn), final ones only."""
         qid, q = self.submit(query)
@@ -180,6 +192,7 @@ class Engine:
                 try:
                     msg = q.get(timeout=timeout)
                 except queue.Empty:
+                    self.terminate(qid)  # else KataGo keeps working on it beside the next try
                     raise EngineError(f"no answer from the engine within {timeout:.0f} s") from None
                 if msg is STOP:
                     raise EngineError("the engine stopped during the analysis")

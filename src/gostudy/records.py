@@ -87,7 +87,7 @@ def point(size: int, rc: tuple[int, int] | None) -> str:
 
 
 def initials(name: str) -> str:
-    """"Some Player" -> "S.P." for logs, so no full name is ever written to a log."""
+    """ "Some Player" -> "S.P." for logs, so no full name is ever written to a log."""
     parts = [p for p in name.replace(",", " ").split() if p]
     return "".join(p[0].upper() + "." for p in parts) or "?"
 

@@ -145,11 +145,11 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         return library.get(id).detail()
 
     @app.get("/api/review", dependencies=auth)
-    def review(id: str, visits: int | None = None):
+    def review(id: str, visits: int | None = None, retry: bool = False):
         v = visits or settings["visits"]
         if not 1 <= v <= MAX_VISITS:
             raise HTTPException(422, f"visits must be 1 to {MAX_VISITS}")
-        out = reviews.review(id, v)
+        out = reviews.review(id, v, retry=retry)
         if out.get("status") == "error":
             return JSONResponse(out, status_code=503)
         return out

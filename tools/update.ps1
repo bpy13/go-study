@@ -8,15 +8,8 @@
 #>
 param([switch]$Rollback, [switch]$Reselect)
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-
-$py = $null
-foreach ($base in @($env:CONDA_ROOT, (Join-Path $env:USERPROFILE 'miniconda3'), (Join-Path $env:USERPROFILE 'anaconda3'))) {
-    if ($base -and (Test-Path (Join-Path $base 'envs\go-study\python.exe'))) {
-        $py = Join-Path $base 'envs\go-study\python.exe'; break
-    }
-}
-if (-not $py) { throw "conda env 'go-study' not found; create it first (see README)" }
+. (Join-Path $PSScriptRoot 'common.ps1')
+$py = Get-GoStudyPython
 
 $argv = @('-m', 'gostudy.update')
 if ($Rollback) { $argv += '--rollback' }

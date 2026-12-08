@@ -12,8 +12,10 @@ from gostudy import records, server
 
 FAKE_ENGINE = Path(__file__).with_name("fakes") / "fake_katago.py"
 
-GAME19 = b"(;GM[1]FF[4]SZ[19]KM[6.5]RU[Chinese]PB[Black Player]PW[White Player]DT[2026-01-02]" \
+GAME19 = (
+    b"(;GM[1]FF[4]SZ[19]KM[6.5]RU[Chinese]PB[Black Player]PW[White Player]DT[2026-01-02]"
     b"RE[B+R];B[pd];W[dp];B[pp];W[dd];B[];W[qf])"
+)
 GAME13_HANDICAP = b"(;GM[1]FF[4]SZ[13]HA[2]KM[0.5]AB[dj][jd]PB[A]PW[B];W[dd];B[jj];W[gg])"
 GAME9 = b"(;GM[1]FF[4]SZ[9]DT[2025-05-05];B[ee];W[cc];B[gc])"
 BIG = b"(;GM[1]FF[4]SZ[25];B[aa])"
@@ -199,6 +201,45 @@ def test_engine_restarts_after_an_update_and_cache_follows_the_version(api, root
     assert len(list((root / "cache" / "review").glob("*.json"))) == 2
 
 
+def test_review_asked_during_an_update_is_cached_under_the_engine_that_answered(tmp_path):
+    root = make_root(tmp_path, {"delay": 0.1})
+    cache = root / "cache" / "review"
+    app, c = client_for(root)
+    with c:
+        end = time.monotonic() + 10
+        while c.get("/api/review", params={"id": "nine.sgf"}).json().get("done", 0) < 1:
+            assert time.monotonic() < end
+            time.sleep(0.02)
+        write_pointer(root, "fake-build", "net-two")  # the old engine still has a query open
+        c.get("/api/review", params={"id": "game19.sgf"})  # so the old engine answers this
+        while len(list(cache.glob("*.json"))) < 2:
+            assert time.monotonic() < end
+            time.sleep(0.02)
+        names = sorted(p.name for p in cache.glob("*.json"))
+        assert all("net-one" in n for n in names), names
+        assert app.state.engine.starts == 1
+
+
+def test_failed_review_stays_failed_until_asked_again(tmp_path, monkeypatch):
+    from gostudy import review
+
+    monkeypatch.setattr(review, "ANSWER_TIMEOUT", 0.3)
+    monkeypatch.setattr(review, "RETRIES", 0)
+    root = make_root(tmp_path, {"silent": True})
+    log = root / "engine" / "fake-build" / "queries.log"
+    _, c = client_for(root)
+    with c:
+        r = wait_review(c, "nine.sgf")
+        assert r.status_code == 503 and "no answer" in r.json()["error"]
+        sent = log.read_text().splitlines()
+        assert json.loads(sent[-1])["action"] == "terminate"
+        for _ in range(3):  # the page polls: no new query each time
+            assert c.get("/api/review", params={"id": "nine.sgf"}).status_code == 503
+        assert log.read_text().splitlines() == sent
+        r = c.get("/api/review", params={"id": "nine.sgf", "retry": 1})
+        assert r.json()["status"] == "running"
+
+
 def test_missing_engine_is_reported_not_crashed(api, root):
     _, c = api
     (root / "engine" / "current").unlink()
@@ -241,8 +282,15 @@ def test_phone_page_is_served_without_the_token_with_safe_headers(root):
         assert page.status_code == 200 and "<title>Go review</title>" in page.text
         assert "default-src 'self'" in page.headers["content-security-policy"]
         assert page.headers["x-content-type-options"] == "nosniff"
-        for path in ("/app.js", "/app.css", "/tokens.css", "/icon.svg", "/icon-192.png",
-                     "/icon-512.png", "/apple-touch-icon.png"):
+        for path in (
+            "/app.js",
+            "/app.css",
+            "/tokens.css",
+            "/icon.svg",
+            "/icon-192.png",
+            "/icon-512.png",
+            "/apple-touch-icon.png",
+        ):
             assert c.get(path).status_code == 200, path
         assert c.get("/app.js").headers["content-type"].startswith("text/javascript")
         manifest = c.get("/manifest.webmanifest")
@@ -253,8 +301,14 @@ def test_phone_page_is_served_without_the_token_with_safe_headers(root):
 
 def test_phone_page_serves_nothing_outside_its_folder(api):
     _, c = api
-    for path in ("/local.json", "/../local.json", "/%2e%2e/local.json", "/games/nine.sgf",
-                 "/../../pyproject.toml", "/server.py"):
+    for path in (
+        "/local.json",
+        "/../local.json",
+        "/%2e%2e/local.json",
+        "/games/nine.sgf",
+        "/../../pyproject.toml",
+        "/server.py",
+    ):
         r = c.get(path)
         assert r.status_code == 404 or "token" not in r.text, path
 
