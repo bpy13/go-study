@@ -45,7 +45,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
   - What: make the user-name check mean what it should: the name of the PC user must not appear. Keep the check for any `Users\<name>` or `/Users/<name>` or `/home/<name>` path whatever the name. Search for the current user's name as a bare word only when it is not a generic account name (`runner`, `root`, `user`, `admin`, `administrator`, `ubuntu`, `codespace`, `vscode`) and has at least 4 letters; say so in the scan's docstring. Add tests: a planted `Users\<name>` path fails under any user name; the word "runner" in a document passes when the user is `runner`; a planted bare real-looking user name fails. Do not weaken any other rule and do not reword documents to dodge the scan.
   - Done when: pytest and ruff pass locally and the CI run on the pushed commit is green (wait for it and say its run id).
 
-- [ ] **Task 2: the updater: fetch, test and switch the engine and network** (opus) (slot 1 only) needs: Task 1 <!-- task id=2 slot=1 needs=1 model=opus -->
+- [x] **Task 2: the updater: fetch, test and switch the engine and network** (opus) (slot 1 only) needs: Task 1 <!-- task id=2 slot=1 needs=1 model=opus -->
   - What: `gostudy.update` and `tools\update.ps1`. Read the latest KataGo release from the GitHub
     API and pick the Windows builds; read the networks list at katagotraining.org and pick the
     newest strongest network of each size worth trying (say which sizes and why). Download into
@@ -62,6 +62,12 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
   - Done when: a real first install leaves a working engine under `engine/current`, the tests
     pass, and the Result says which build and network were chosen, the benchmark numbers, how
     much disk it uses and what a faster build would need.
+  - Result (2026-12-08): chosen KataGo v1.18.1 OpenCL with kata1-tf3-b10c512-s3203M-d5937M,
+    441 visits/s at 24 threads (b28c512nbt 531, tf3-b11c768 211; DirectML 53-114). Sizes tried:
+    those within 4 log-gamma of the strongest and under 400 MB (tf3-b11c768, tf3-b10c512,
+    b28c512nbt); rule: strongest network reaching 400 visits/s. `engine/` uses 110 MB. A faster
+    build (CUDA or TensorRT) needs CUDA and cuDNN 9 (or TensorRT 10) installed system-wide: the
+    CUDA build exits 0xC0000135 here. Numbers: `docs/study-results/engine-benchmark.md`.
 
 - [ ] **Task 3: KaTrain installed on that engine, weekly update task** (sonnet) (slot 1 only) (checkpoint) needs: Task 2 <!-- task id=3 slot=1 needs=2 model=sonnet -->
   - What: install KaTrain into the env (`pip install katrain`); `tools\katrain.ps1` writes
