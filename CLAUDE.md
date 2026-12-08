@@ -17,7 +17,8 @@ Read these before substantial changes:
 - Install: conda env `go-study` (Python 3.12); `pip install -e .[dev]` (Task 1 creates it)
 - Run: `tools\update.ps1` (updater), `tools\serve.ps1` (phone page), `tools\katrain.ps1` (KaTrain)
 - Tests: `python -m pytest -q`
-- Lint: `ruff check .`
+- Lint: `ruff check .`; format: `ruff format .` (CI fails on `ruff format --check .`)
+- **Before every push run `tools\check.ps1`**: it runs CI's steps in CI's order (lint, format check, tests) and must say `check PASSED`. After the push, read the CI run until it is green.
 
 ## Project rules
 - **This repository is public.** Never commit: game records (`games/`), anything in `local/` or

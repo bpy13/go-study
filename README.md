@@ -60,6 +60,11 @@ tools\update.ps1 -Rollback   # engine/network back to the previous version
 
 To go back to an older KaTrain by hand: `pip install katrain==<version>`, then `tools\katrain.ps1`.
 
+## Checks before a push
+
+`tools\check.ps1` runs what CI runs, in the same order: `ruff check .`, `ruff format --check .`, then the tests.
+It prints `check PASSED` or stops at the first failing step. Run it before every push.
+
 ## Personal-detail scan
 
 `tests/test_no_personal.py` fails on personal details in tracked files. To also catch the owner's first
