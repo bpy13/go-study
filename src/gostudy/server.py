@@ -83,7 +83,10 @@ def load_settings(root: Path) -> dict:
 
 # Tailscale gives each device a 100.64.0.0/10 address (not "private" to Python) and an IPv6 one
 # in fd7a:115c:a1e0::/48; its names end in .ts.net (MagicDNS and `tailscale serve`'s https name).
-TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+TAILSCALE_NETS = (
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("fd7a:115c:a1e0::/48"),
+)
 TAILSCALE_SUFFIX = ".ts.net"
 
 
