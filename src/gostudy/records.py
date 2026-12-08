@@ -240,3 +240,43 @@ class Library:
         if old and old[0] == (st.st_size, st.st_mtime_ns) and isinstance(old[1], Game):
             return old[1]
         return parse(path.read_bytes(), rel)
+
+
+def safe_name(name: str) -> str:
+    """A file name for an uploaded record: letters, digits, space, dot, dash, underscore; ends .sgf."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    if base.lower().endswith(".sgf"):
+        base = base[:-4]
+    base = "".join(c if (c.isalnum() or c in " ._-") else "_" for c in base)
+    base = base.strip(" ._-")[:80]
+    return (base or "game") + ".sgf"
+
+
+def save_upload(games_dir: Path, name: str, data: bytes) -> tuple[str, bool]:
+    """Check that `data` parses as a record, then save it in games/ under a safe, unused name.
+
+    Returns (record id, already_there). A record with the same content is not saved twice.
+    Raises RecordError (with the reason) if the data is not a record we can review.
+    """
+    game = parse(data, "")  # RecordError if too large or unreadable
+    if not game.moves and not game.setup["B"] and not game.setup["W"]:
+        raise RecordError("the record has no moves")
+    games_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(data).hexdigest()
+    root = games_dir.resolve()
+    for path in sorted(root.glob("*.sgf")):
+        try:
+            if path.stat().st_size == len(data) and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+                return path.name, True
+        except OSError:
+            continue
+    stem = safe_name(name)[:-4]
+    for n in range(1, 1000):
+        target = root / (f"{stem}.sgf" if n == 1 else f"{stem}-{n}.sgf")
+        try:
+            with open(target, "xb") as f:  # "x": never overwrite an existing record
+                f.write(data)
+        except FileExistsError:
+            continue
+        return target.name, False
+    raise RecordError("too many records with this name")

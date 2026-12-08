@@ -710,3 +710,28 @@ for (const t of ["pointerup", "pointercancel", "pointerleave"]) {
 }
 
 route();
+
+// ---------- add a game ----------
+$("add-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const status = $("add-status");
+  const file = $("add-file").files[0];
+  const text = $("add-text").value.trim();
+  if (!file && !text) { status.textContent = "Choose a file or paste the SGF text first."; return; }
+  status.textContent = "Saving…";
+  try {
+    const body = file ? await file.arrayBuffer() : new TextEncoder().encode(text);
+    const name = file ? file.name : "pasted game.sgf";
+    const res = await api(`/api/games?name=${encodeURIComponent(name)}`, {
+      method: "POST", body, headers: { "Content-Type": "application/octet-stream" },
+    });
+    $("add-file").value = "";
+    $("add-text").value = "";
+    status.textContent = res.already ? "That game is already in your list." : "Saved.";
+    state.games = null;
+    await showList(true);
+  } catch (e) {
+    if (handleAuth(e)) return;
+    status.textContent = e.message;
+  }
+});

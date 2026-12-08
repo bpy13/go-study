@@ -224,3 +224,17 @@ progress { inline-size: 100%; accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+/* add a game */
+#add summary { font-weight: 600; min-block-size: var(--target); display: flex; align-items: center; }
+#add-form { margin-block-start: var(--space-2); }
+textarea {
+  inline-size: 100%;
+  padding: var(--space-3);
+  border: var(--border-w) solid var(--muted);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+  resize: vertical;
+}
+input[type="file"] { inline-size: 100%; min-block-size: var(--target); }

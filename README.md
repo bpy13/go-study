@@ -94,6 +94,10 @@ tools\serve.ps1 -Stop    # stop it (and its engine)
 tools\autostart.ps1           # register "go-study-serve": starts the server at every sign-in, no window
 tools\autostart.ps1 -Run      # start it now through Task Scheduler
 tools\autostart.ps1 -Remove   # turn it off
+
+The same server is also a workspace service (`service.json`: `svc.ps1 status|start|stop -Project go-study -Service server`, task `go-study-server`). Use either the sign-in task above or `svc.ps1 install`, not both: they would start two servers on port 8030.
+
+To add a game from the phone, open "Add a game" on the list page, pick an SGF file or paste the text, and tap Save. It is checked, saved in `games/` (never committed) and appears in the list.
 ```
 
 It runs as the current user (not as a service), so the server starts when the owner signs in. The

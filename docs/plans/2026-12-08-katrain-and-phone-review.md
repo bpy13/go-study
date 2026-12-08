@@ -149,6 +149,10 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
   - Done when: after a sign-out and sign-in the page answers on the PC, the README steps are
     complete, and the scan test passes. Checkpoint: the owner reviews a game on his phone.
 
+- [x] **Task 6b: the review server as a workspace service, and game records added from the phone** (sonnet) <!-- task id=6b model=sonnet -->
+  - Why: Task 6's worker asked whether the workspace service tool should know the server; yes (orchestrator, 2026-12-08), so it can be started, stopped and checked like the other projects' services. Also the games folder is empty until the owner copies records from the Mac, so the phone page has nothing to review; adding a record from the phone removes that step.
+  - What: a `service.json` in the form the workspace tool `.claude/tools/svc.ps1` reads (see another project's file, for example hk-games), one service `server` on port 8030 run by `tools/serve.ps1`, no window. On the phone page, an "Add a game" control that takes an SGF file from the phone (or pasted SGF text), checks it parses, and saves it into the games folder (never committed; same token check as every request; size limit; file name made safe).
+  - Done when: `svc.ps1 status -Project go-study -Service server` works, tests cover the upload (good file, bad file, no token), the scan test passes, pushed.
 - [ ] **Task 7: end-of-run review** (opus) needs: Task 3, Task 6 <!-- task id=7 needs=3,6 model=opus -->
   - Done when: the pre-release-reviewer agent has reviewed this plan's commit range at medium
     effort, with a second pass over every tracked file for personal detail (the repository is

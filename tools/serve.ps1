@@ -6,7 +6,7 @@
   tools\serve.ps1 -Stop    # stop the server this script started
   tools\serve.ps1 -Status  # say whether it runs
 #>
-param([switch]$Stop, [switch]$Status)
+param([switch]$Stop, [switch]$Status, [switch]$Foreground)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -29,6 +29,17 @@ if ($Stop) {
     Remove-Item $pidFile -ErrorAction SilentlyContinue
     Write-Output "review server stopped (pid $running)"
     exit 0
+}
+if ($Foreground) {
+    # Used by service.json: svc.ps1 runs this and waits, so the server's life is this process's life.
+    if ($running) { Write-Output "review server already runs (pid $running)"; exit 1 }
+    $null = New-Item -ItemType Directory -Force (Join-Path $repo 'local')
+    $p = Start-Process -FilePath (Get-GoStudyPython -Windowless) -ArgumentList '-m', 'gostudy.server' `
+        -WorkingDirectory $repo -WindowStyle Hidden -PassThru
+    Set-Content -Path $pidFile -Value $p.Id -Encoding ascii
+    $p.WaitForExit()
+    Remove-Item $pidFile -ErrorAction SilentlyContinue
+    exit $p.ExitCode
 }
 if ($running) { Write-Output "review server already runs (pid $running)"; exit 0 }
 

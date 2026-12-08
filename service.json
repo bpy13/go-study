@@ -1,0 +1,16 @@
+{
+  "services": [
+    {
+      "name": "server",
+      "task": "go-study-server",
+      "command": ["powershell.exe", "-NoProfile", "-File", "{root}\\tools\\serve.ps1", "-Foreground"],
+      "workdir": ".",
+      "port": 8030,
+      "health": "http://127.0.0.1:8030/",
+      "log": "logs\\server.log",
+      "errorPattern": "Traceback| ERROR ",
+      "match": "gostudy.server",
+      "startTimeoutSeconds": 60
+    }
+  ]
+}
