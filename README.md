@@ -94,14 +94,27 @@ tools\serve.ps1 -Stop    # stop it (and its engine)
 tools\autostart.ps1           # register "go-study-serve": starts the server at every sign-in, no window
 tools\autostart.ps1 -Run      # start it now through Task Scheduler
 tools\autostart.ps1 -Remove   # turn it off
+```
 
 The same server is also a workspace service (`service.json`: `svc.ps1 status|start|stop -Project go-study -Service server`, task `go-study-serve`, the same sign-in task that `tools\autostart.ps1` registers). Do not run `svc.ps1 install` as well: the one task is enough, and a second would start two servers on port 8030.
 
-To add a game from the phone, open "Add a game" on the list page, pick an SGF file or paste the text, and tap Save. It is checked, saved in `games/` (never committed) and appears in the list.
-```
-
 It runs as the current user (not as a service), so the server starts when the owner signs in. The
 engine takes about a minute to load; the page answers as soon as the server is up.
+
+### The phone page
+
+It opens straight on one analysis board, like KaTrain's analysis screen:
+
+- Tap the board to play; Black and White take turns. Pass is beside the step buttons. Stepping
+  back and playing elsewhere starts a variation; the old line stays.
+- The Engine switch: on, the PC engine's best moves are drawn on the board (win chance on top,
+  the side to play's score lead under it; blue is its first choice, then green, amber, red by points lost) with a
+  quick look first and a closer one (`try_visits` in `local.json`) a moment later. Off, the
+  page asks the PC nothing.
+- Save .sgf downloads the board, with every variation, to the phone. KaTrain opens it.
+- The menu (top right): a new board (19, 13 or 9, komi), open an .sgf from the phone or from
+  `games/` on the PC, save the board into `games/`, change the access token.
+- The board is kept on the phone between visits.
 
 ### Open it on the home Wi-Fi
 

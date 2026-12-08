@@ -277,6 +277,84 @@ def test_position_alone_and_bad_tries(api):
     assert late.status_code == 422
 
 
+# -- a board played on the phone (no record) -----------------------------------------------
+def test_position_from_the_phone_board(api, root):
+    _, c = api
+    empty = c.post("/api/position", json={"size": 9, "komi": 7})
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["turn"] == 0 and empty.json()["toPlay"] == "B"
+    assert empty.json()["best"]
+    body = {
+        "size": 13, "komi": 0.5, "rules": "chinese", "black": ["D10", "K4"], "first": "W",
+        "moves": [{"color": "W", "point": "D4"}, {"color": "B", "point": "pass"}],
+        "visits": 50,
+    }  # fmt: skip
+    r = c.post("/api/position", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["turn"] == 2 and r.json()["toPlay"] == "W"
+    q = json.loads((root / "engine" / "fake-build" / "queries.log").read_text().splitlines()[-1])
+    assert q["boardXSize"] == 13 and q["komi"] == 0.5 and q["rules"] == "chinese"
+    assert q["initialStones"] == [["B", "D10"], ["B", "K4"]] and q["maxVisits"] == 50
+    assert q["moves"] == [["W", "D4"], ["B", "pass"]] and q["analyzeTurns"] == [2]
+
+
+def test_position_refuses_bad_boards(api):
+    _, c = api
+    for body in (
+        {"size": 9, "komi": 7, "moves": [{"color": "B", "point": "Q16"}]},  # off the board
+        {"size": 9, "komi": 7, "black": ["Z1"]},
+        {"size": 25, "komi": 7},
+        {"size": 19, "komi": 7, "rules": "made-up"},
+    ):
+        assert c.post("/api/position", json=body).status_code == 422, body
+    taken = {"size": 9, "komi": 7, "moves": [{"color": "B", "point": "E5"},
+                                             {"color": "W", "point": "E5"}]}  # fmt: skip
+    r = c.post("/api/position", json=taken)
+    assert r.status_code == 400 and "Illegal" in r.json()["detail"]
+    assert c.post("/api/position", json={"size": 9, "komi": 7},
+                  headers={"Authorization": "Bearer wrong"}).status_code == 401  # fmt: skip
+
+
+def test_newer_position_cancels_the_one_still_with_the_engine(tmp_path):
+    import threading
+
+    root = make_root(tmp_path, {"delay": 1.5})
+    _, c = client_for(root)
+    with c:
+        first = {}
+        t = threading.Thread(
+            target=lambda: first.update(r=c.post("/api/position", json={"size": 9, "komi": 7}))
+        )
+        t.start()
+        log = root / "engine" / "fake-build" / "queries.log"
+        deadline = time.monotonic() + 20
+        while not (log.exists() and log.read_text()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        newer = {"size": 9, "komi": 7, "moves": [{"color": "B", "point": "E5"}]}
+        second = c.post("/api/position", json=newer)
+        t.join(20)
+        assert first["r"].status_code == 409 and "newer" in first["r"].json()["detail"]
+        assert second.status_code == 200 and second.json()["turn"] == 1
+        # the stop for the old query may reach the engine just after the newer query
+        while '"terminate"' not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        sent = [json.loads(line) for line in log.read_text().splitlines()]
+        assert any(m.get("action") == "terminate" for m in sent)
+
+
+def test_parse_reads_a_phone_file_without_saving_it(api, root):
+    _, c = api
+    before = sorted(p.name for p in (root / "games").rglob("*"))
+    r = c.post("/api/parse", content=GAME13_HANDICAP)
+    assert r.status_code == 200, r.text
+    g = r.json()
+    want = records.parse(GAME13_HANDICAP).detail()
+    assert g["size"] == 13 and g["first_player"] == "W" and len(g["setup"]["B"]) == 2
+    assert g["setup"] == want["setup"] and g["move_list"] == want["move_list"]
+    assert c.post("/api/parse", content=BROKEN).status_code == 422
+    assert sorted(p.name for p in (root / "games").rglob("*")) == before
+
+
 # -- the phone page ------------------------------------------------------------------------
 def test_phone_page_is_served_without_the_token_with_safe_headers(root):
     _, c = client_for(root)

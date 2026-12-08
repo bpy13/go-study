@@ -15,6 +15,7 @@ import json
 import logging
 import logging.handlers
 import mimetypes
+import re
 import secrets
 import sys
 import threading
@@ -28,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from gostudy import records
-from gostudy.engine import Engine, EngineError
+from gostudy.engine import Cancelled, Engine, EngineError
 from gostudy.review import Reviews
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -86,6 +87,29 @@ class TryRequest(BaseModel):
     visits: int | None = Field(default=None, ge=1, le=MAX_VISITS)
 
 
+POINT = "^[A-HJ-T](1[0-9]|[1-9])$"
+MAX_POSITION_MOVES = 1000
+
+
+class PositionRequest(BaseModel):
+    """A board the phone page is playing on: its rules and every move from the start."""
+
+    size: int = Field(ge=2, le=records.MAX_SIZE)
+    komi: float = Field(ge=-150, le=150)
+    rules: str = Field(
+        default="japanese", pattern="^(" + "|".join(sorted(set(records.RULES.values()))) + ")$"
+    )
+    black: list[str] = Field(default_factory=list, max_length=361)
+    white: list[str] = Field(default_factory=list, max_length=361)
+    first: str = Field(default="B", pattern="^[BW]$")
+    moves: list[Move] = Field(default_factory=list, max_length=MAX_POSITION_MOVES)
+    visits: int | None = Field(default=None, ge=1, le=MAX_VISITS)
+
+
+def _on_board(point: str, size: int) -> bool:
+    return point == "pass" or (records.COLUMNS.index(point[0]) < size and int(point[1:]) <= size)
+
+
 def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = True) -> FastAPI:
     settings = load_settings(root)
     token = settings["token"].encode()
@@ -132,6 +156,10 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     async def engine_error(request: Request, exc: EngineError):
         status = 400 if "refused" in str(exc) else 503
         return JSONResponse({"detail": str(exc)}, status_code=status)
+
+    @app.exception_handler(Cancelled)
+    async def cancelled(request: Request, exc: Cancelled):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
 
     auth = [Depends(need_token)]
 
@@ -190,6 +218,35 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
                 req.visits or settings["try_visits"],
             )  # fmt: skip
         except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/position", dependencies=auth)
+    def position(req: PositionRequest):
+        """Analyse the board the phone page is playing on (no record needed)."""
+        for p in req.black + req.white:
+            if not re.match(POINT, p) or not _on_board(p, req.size):
+                raise HTTPException(422, f"{p} is not a point on a {req.size}x{req.size} board")
+        for m in req.moves:
+            if not _on_board(m.point, req.size):
+                raise HTTPException(422, f"{m.point} is off a {req.size}x{req.size} board")
+        game = records.Game(
+            id="", size=req.size, komi=req.komi, rules=req.rules, handicap=0,
+            setup={"B": req.black, "W": req.white},
+            moves=[(m.color, m.point) for m in req.moves], first_player=req.first,
+        )  # fmt: skip
+        return reviews.position(game, req.visits or settings["try_visits"])
+
+    @app.post("/api/parse", dependencies=auth)
+    async def parse_sgf(request: Request):
+        """Read an SGF sent from the phone without saving it anywhere: the board to open."""
+        if int(request.headers.get("content-length") or 0) > records.MAX_BYTES:
+            raise HTTPException(413, "file too large for a game record")
+        data = await request.body()
+        if len(data) > records.MAX_BYTES:
+            raise HTTPException(413, "file too large for a game record")
+        try:
+            return records.parse(data, "phone.sgf").detail()
+        except records.RecordError as e:
             raise HTTPException(422, str(e)) from None
 
     @app.get("/api/status", dependencies=auth)

@@ -46,14 +46,17 @@
   --stone-black: #141414;
   --stone-white: #f8f6f0;
   --stone-edge: #4a4a4a;
-  --best-1: #1d7fc4;
-  --best-n: #4a9a5b;
+  /* the engine's moves, coloured by points lost against its first choice (as in KaTrain) */
+  --best-1: #1d6fb0;
+  --best-n: #2f7d45;
+  --best-mid: #9a6a00;
+  --best-bad: #b23a22;
+  --best-text: #ffffff;
+  --mark-last: #c0392b;
   --mark-next: #c0392b;
-  --try-stone: #8e44ad;
 
-  /* graph */
-  --graph-win: var(--accent);
-  --graph-black: light-dark(rgb(31 27 20 / 0.18), rgb(236 230 218 / 0.22));
-  --graph-white: light-dark(rgb(31 27 20 / 0.08), rgb(236 230 218 / 0.08));
-  --graph-cursor: var(--bad);
+  /* win-chance bar */
+  --bar-black: #1c1c1c;
+  --bar-white: #f3f0e8;
+  --bar-edge: light-dark(#8a8170, #5a5446);
 }

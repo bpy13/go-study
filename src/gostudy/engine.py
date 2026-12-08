@@ -27,6 +27,11 @@ SERVER_OVERRIDES = (
     "logToStderr=false,logAllRequests=false,logSearchInfo=false"
 )
 STOP = object()  # put on a query's queue when the engine dies
+CANCEL_POLL = 0.2  # seconds between looks at a query's cancel flag
+
+
+class Cancelled(Exception):
+    """The caller gave the query up (a newer position was asked for)."""
 
 
 class EngineError(Exception):
@@ -183,14 +188,36 @@ class Engine:
             except (OSError, ValueError):
                 pass
 
-    def answers(self, query: dict, count: int, timeout: float):
-        """Yield `count` answers to one query (one per analysed turn), final ones only."""
+    @staticmethod
+    def _next(q: queue.Queue, timeout: float, cancel: threading.Event | None):
+        """The next message on a query's queue; queue.Empty after `timeout` seconds."""
+        if cancel is None:
+            return q.get(timeout=timeout)
+        waited = 0.0
+        while True:
+            if cancel.is_set():
+                raise Cancelled("a newer position was asked for")
+            try:
+                return q.get(timeout=min(CANCEL_POLL, timeout - waited))
+            except queue.Empty:
+                waited += CANCEL_POLL
+                if waited >= timeout:
+                    raise
+
+    def answers(
+        self, query: dict, count: int, timeout: float, cancel: threading.Event | None = None
+    ):
+        """Yield `count` answers to one query (one per analysed turn), final ones only. Setting
+        `cancel` stops the query in KataGo and raises Cancelled."""
         qid, q = self.submit(query)
         try:
             got = 0
             while got < count:
                 try:
-                    msg = q.get(timeout=timeout)
+                    msg = self._next(q, timeout, cancel)
+                except Cancelled:
+                    self.terminate(qid)
+                    raise
                 except queue.Empty:
                     self.terminate(qid)  # else KataGo keeps working on it beside the next try
                     raise EngineError(f"no answer from the engine within {timeout:.0f} s") from None

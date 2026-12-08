@@ -121,6 +121,7 @@ class Reviews:
         self.cache_dir = root / "cache" / "review"
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._position_cancel: threading.Event | None = None
 
     def cache_path(self, game: records.Game, visits: int) -> Path:
         version = version_key(read_pointer(self.root))
@@ -218,6 +219,31 @@ class Reviews:
             if job.done:
                 with self._lock:
                     self._jobs.pop(job.key, None)
+
+    def position(self, game: records.Game, visits: int) -> dict:
+        """The position after all of `game.moves` (a board the phone page is playing on, not a
+        record in games/): its win chance, score lead and best moves. One board, one owner: a
+        newer position cancels the one still with the engine (Cancelled), so stepping through
+        moves never piles work up on the card."""
+        n = len(game.moves)
+        query = base_query(game, game.moves, visits)
+        query.update(analyzeTurns=[n], priority=TRY_PRIORITY)
+        cancel = threading.Event()
+        with self._lock:
+            if self._position_cancel is not None:
+                self._position_cancel.set()
+            self._position_cancel = cancel
+        try:
+            msg = next(iter(self.engine.answers(query, 1, 300, cancel=cancel)))
+        finally:
+            with self._lock:
+                if self._position_cancel is cancel:
+                    self._position_cancel = None
+        pos = summarize(msg)
+        pos["toPlay"] = (
+            ("W" if game.moves[-1][0] == "B" else "B") if game.moves else game.first_player
+        )
+        return pos
 
     def analyze(self, game_id: str, turn: int, extra: list[tuple[str, str]], visits: int) -> dict:
         """The position after `turn` moves of the game and then the tried moves. With tried

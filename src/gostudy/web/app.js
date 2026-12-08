@@ -1,82 +1,89 @@
-// The phone review page: token once, game list, board with review, try-a-move.
-// Plain JS, no build step. Talks only to this server's /api (token in a header).
+// The phone page: one analysis board, as on KaTrain's analysis screen.
+// Tap to play (both colours in turn), step back and forward, variations kept; the engine
+// switch shows the PC engine's best moves with win chance and score on the board; "Save .sgf"
+// downloads the board with every variation. Plain JS, no build step. Talks only to this
+// server's /api, with the access token in a header.
 "use strict";
 
 const COLUMNS = "ABCDEFGHJKLMNOPQRST";
 const SVG = "http://www.w3.org/2000/svg";
 const TOKEN_KEY = "gostudy.token";
-const POLL_MS = 1500;
+const ENGINE_KEY = "gostudy.engine";
+const BOARD_KEY = "gostudy.board";
 const PAD = 0.3; // extra board margin (in cells) on the left and bottom for the coordinates
 const FETCH_MS = 20000;
-const TRY_MS = 330000; // the server waits up to 300 s for a tried move
+const ANALYSE_MS = 330000; // the server waits up to 300 s for one position
+const ASK_DELAY_MS = 180; // stepping quickly through moves asks only for the one stopped at
+const QUICK_VISITS = 40; // a quick first look, then the full one (the server's try_visits)
+const RULES_SGF = {
+  japanese: "Japanese", chinese: "Chinese", korean: "Korean", aga: "AGA",
+  "new-zealand": "NZ", "tromp-taylor": "Tromp-Taylor",
+};
 const $ = (id) => document.getElementById(id);
 
 const state = {
   token: localStorage.getItem(TOKEN_KEY) || "",
-  games: null, // list from /api/games
-  skipped: [],
-  game: null, // /api/game detail
-  positions: [], // board after each turn: Map point -> "B"/"W"
-  review: null, // {status, turns: {turn: summary}, mistakes, done, total}
-  turn: 0,
-  showBest: true,
-  trying: false,
-  tried: [], // [{color, point}]
-  tryResult: null,
-  tryPending: false,
-  gen: 0, // bumps when the game view changes; stale answers are dropped
-  pollTimer: 0,
+  engineOn: localStorage.getItem(ENGINE_KEY) !== "off",
+  board: null, // {size, komi, rules, setup: {B, W}, first, name}
+  root: null, // tree of moves: {move: [colour, point] | null, parent, children, next, stones, num}
+  cur: null,
+  asking: null, // {node, controller} while a position is with the engine
+  askTimer: 0,
+  engineError: "",
+  games: null, // the PC's games/ list, loaded when the menu asks for it
 };
 
 // ---------- API ----------
 class AuthError extends Error {}
 
 async function api(path, options = {}, ms = FETCH_MS) {
+  if (!state.token) throw new AuthError("");
   const headers = { "X-Token": state.token, ...(options.headers || {}) };
+  const signal = options.signal && AbortSignal.any
+    ? AbortSignal.any([options.signal, AbortSignal.timeout(ms)])
+    : options.signal || AbortSignal.timeout(ms);
   let resp;
   try {
-    resp = await fetch(path, { ...options, headers, signal: AbortSignal.timeout(ms) });
+    resp = await fetch(path, { ...options, headers, signal });
   } catch (e) {
+    if (e.name === "AbortError") throw e;
     if (e.name === "TimeoutError") throw new Error("The PC did not answer in time.");
     throw new Error("Cannot reach the PC. Is the review server running, and is this phone on its network?");
   }
   if (resp.status === 401) throw new AuthError("The access token was not accepted.");
+  if (resp.status === 409) { // a newer position took this one's place on the engine
+    const e = new Error("replaced");
+    e.name = "AbortError";
+    throw e;
+  }
   let body = null;
   try { body = await resp.json(); } catch { /* not JSON */ }
-  if (!resp.ok && !(body && body.status === "error")) {
+  if (!resp.ok) {
     throw new Error((body && body.detail && String(body.detail)) || `The PC answered ${resp.status}.`);
   }
   return body;
 }
 
-function handleAuth(e) {
-  if (!(e instanceof AuthError)) return false;
-  localStorage.removeItem(TOKEN_KEY);
-  state.token = "";
-  showToken(e.message);
-  return true;
-}
-
-// ---------- views and routing ----------
-function show(id) {
-  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
-}
-
-function route() {
-  stopPolling();
-  if (!state.token) return showToken("");
-  const m = location.hash.match(/^#\/g\/([^/]+)(?:\/(\d+))?$/);
-  if (m) return openGame(decodeURIComponent(m[1]), m[2] ? Number(m[2]) : null);
-  showList();
-}
-
-function showToken(message) {
-  show("view-token");
+// The token is asked for only when the engine or the PC's files are first needed.
+let afterToken = null;
+function askToken(message, then) {
+  afterToken = then || null;
   const err = $("token-error");
-  err.textContent = message;
+  err.textContent = message || "";
   err.hidden = !message;
   $("token-input").value = "";
+  if (!$("token-dialog").open) $("token-dialog").showModal();
   $("token-input").focus();
+}
+
+function handleAuth(e, then) {
+  if (!(e instanceof AuthError)) return false;
+  if (e.message) {
+    localStorage.removeItem(TOKEN_KEY);
+    state.token = "";
+  }
+  askToken(e.message, then);
+  return true;
 }
 
 $("token-form").addEventListener("submit", async (ev) => {
@@ -101,224 +108,25 @@ $("token-form").addEventListener("submit", async (ev) => {
     return;
   }
   localStorage.setItem(TOKEN_KEY, value);
-  err.hidden = true;
-  route();
+  $("token-dialog").close();
+  const then = afterToken;
+  afterToken = null;
+  if (then) then();
+});
+
+$("token-dialog").addEventListener("close", () => {
+  if (!state.token && state.engineOn) setEngine(false); // no token: a plain board
+  afterToken = null;
 });
 
 $("forget-token").addEventListener("click", () => {
   localStorage.removeItem(TOKEN_KEY);
   state.token = "";
-  location.hash = "";
-  showToken("");
+  $("menu").close();
+  askToken("", () => { state.engineError = ""; render(); });
 });
 
-window.addEventListener("hashchange", route);
-
-// ---------- game list ----------
-async function showList(reload = false) {
-  show("view-list");
-  document.title = "Go review";
-  if (state.games && !reload) return renderList();
-  const list = $("games");
-  list.replaceChildren(...[0, 1, 2].map(() => el("li", { class: "skeleton", "aria-hidden": "true" })));
-  $("list-status").textContent = "Loading your games…";
-  try {
-    const data = await api("/api/games");
-    state.games = data.games;
-    state.skipped = data.skipped || [];
-  } catch (e) {
-    if (handleAuth(e)) return;
-    list.replaceChildren();
-    $("list-status").textContent = "";
-    const retry = el("button", { class: "primary", type: "button" }, "Try again");
-    retry.addEventListener("click", () => showList(true));
-    list.append(el("li", { class: "empty" }, el("p", { class: "error" }, e.message), retry));
-    return;
-  }
-  renderList();
-}
-
-function renderList() {
-  const q = $("search").value.trim().toLowerCase();
-  const games = state.games || [];
-  const shown = games.filter((g) =>
-    !q || [g.name, g.black, g.white, g.date, g.result, g.id].join(" ").toLowerCase().includes(q));
-  const list = $("games");
-  list.replaceChildren();
-  $("search").hidden = !games.length;
-  if (!games.length) {
-    $("list-status").textContent = "";
-    list.append(el("li", { class: "empty card" },
-      el("p", {}, "No game records yet."),
-      el("p", { class: "muted small" },
-        "Put .sgf files in the games folder on the PC (KaTrain saves there), then reload.")));
-  } else {
-    $("list-status").textContent = q
-      ? `${shown.length} of ${games.length} games match.`
-      : `${games.length} game${games.length === 1 ? "" : "s"}.`;
-  }
-  for (const g of shown) {
-    const b = el("button", { class: "game", type: "button" },
-      el("span", { class: "game-name" }, g.name || g.id),
-      el("span", { class: "game-date" }, g.date || ""),
-      el("span", { class: "game-meta" }, gameMeta(g)));
-    b.addEventListener("click", () => { location.hash = `#/g/${encodeURIComponent(g.id)}`; });
-    list.append(el("li", {}, b));
-  }
-  const sk = $("skipped");
-  sk.hidden = !state.skipped.length;
-  if (state.skipped.length) {
-    sk.querySelector("summary").textContent =
-      `${state.skipped.length} file${state.skipped.length === 1 ? "" : "s"} could not be read`;
-    $("skipped-list").replaceChildren(...state.skipped.map((s) => el("li", {}, `${s.id}: ${s.reason}`)));
-  }
-}
-
-function gameMeta(g) {
-  const players = g.black || g.white ? `${g.black || "?"} (B) – ${g.white || "?"} (W)` : "";
-  const bits = [players, g.result, `${g.moves} moves`, `${g.size}×${g.size}`];
-  if (g.handicap) bits.push(`H${g.handicap}`);
-  return bits.filter(Boolean).join(" · ");
-}
-
-$("search").addEventListener("input", renderList);
-$("list-reload").addEventListener("click", () => showList(true));
-
-// ---------- one game ----------
-async function openGame(id, turn) {
-  show("view-game");
-  const gen = ++state.gen;
-  const same = state.game && state.game.id === id;
-  resetTry();
-  if (!same) {
-    state.game = null;
-    state.review = null;
-    $("game-title").textContent = "Loading…";
-    $("progress").hidden = true;
-    $("review-error").hidden = true;
-    $("board").replaceChildren();
-    $("mistakes").replaceChildren();
-    $("best-list").replaceChildren();
-    $("graph").replaceChildren();
-    $("move-info").textContent = "";
-    $("eval-info").textContent = "";
-    try {
-      const g = await api(`/api/game?id=${encodeURIComponent(id)}`);
-      if (gen !== state.gen) return;
-      state.game = g;
-      state.positions = replay(g);
-    } catch (e) {
-      if (gen !== state.gen || handleAuth(e)) return;
-      $("game-title").textContent = "Game not found";
-      showReviewError(e.message, () => openGame(id, turn));
-      return;
-    }
-  }
-  const g = state.game;
-  $("game-title").textContent = g.name || g.id;
-  document.title = `${g.name || "Game"} – Go review`;
-  $("slider").max = String(g.move_list.length);
-  setTurn(turn ?? (same ? state.turn : 0));
-  if (!state.review || state.review.status !== "done") loadReview(gen);
-}
-
-function showReviewError(message, retry) {
-  const p = $("review-error");
-  p.textContent = message + " ";
-  if (retry) {
-    const b = el("button", { class: "link", type: "button" }, "Try again");
-    b.addEventListener("click", retry);
-    p.append(b);
-  }
-  p.hidden = false;
-}
-
-async function loadReview(gen, retry = false) {
-  stopPolling();
-  const g = state.game;
-  let data;
-  try {
-    data = await api(`/api/review?id=${encodeURIComponent(g.id)}${retry ? "&retry=1" : ""}`);
-  } catch (e) {
-    if (gen !== state.gen || handleAuth(e)) return;
-    $("progress").hidden = true;
-    showReviewError(`The review could not start: ${e.message}`, () => loadReview(gen, true));
-    return;
-  }
-  if (gen !== state.gen) return;
-  $("review-error").hidden = true;
-  if (data.status === "error") {
-    $("progress").hidden = true;
-    showReviewError(`The review stopped: ${data.error}`, () => loadReview(gen, true));
-    return;
-  }
-  const turns = {};
-  for (const t of data.turns || []) turns[t.turn] = t;
-  state.review = {
-    status: data.status, turns, mistakes: data.mistakes || [],
-    done: data.status === "done" ? data.total : data.done, total: data.total,
-  };
-  if (data.status === "running") {
-    $("progress").hidden = false;
-    $("progress-text").textContent =
-      `Reviewing the game on the PC: ${data.done} of ${data.total} positions (${Math.round(data.seconds)} s). ` +
-      "You can step through it meanwhile.";
-    $("progress-bar").value = data.total ? data.done / data.total : 0;
-    state.pollTimer = setTimeout(() => loadReview(gen), POLL_MS);
-  } else {
-    $("progress").hidden = true;
-  }
-  render();
-}
-
-function stopPolling() {
-  clearTimeout(state.pollTimer);
-  state.pollTimer = 0;
-}
-
-function setTurn(t) {
-  const g = state.game;
-  if (!g) return;
-  state.turn = Math.max(0, Math.min(g.move_list.length, t));
-  history.replaceState(null, "", `#/g/${encodeURIComponent(g.id)}/${state.turn}`);
-  render();
-}
-
-function step(d) {
-  if (state.trying) return;
-  setTurn(state.turn + d);
-}
-
-$("back").addEventListener("click", () => { location.hash = "#/"; });
-$("first").addEventListener("click", () => setTurn(0));
-$("prev").addEventListener("click", () => step(-1));
-$("next").addEventListener("click", () => step(1));
-$("last").addEventListener("click", () => setTurn(Infinity));
-$("slider").addEventListener("input", (e) => { if (!state.trying) setTurn(Number(e.target.value)); });
-document.addEventListener("keydown", (e) => {
-  if ($("view-game").hidden || e.target.matches("input, textarea")) return;
-  if (e.key === "ArrowLeft") step(-1);
-  else if (e.key === "ArrowRight") step(1);
-});
-
-$("best-toggle").addEventListener("click", () => {
-  state.showBest = !state.showBest;
-  render();
-});
-$("try-toggle").addEventListener("click", () => {
-  if (state.trying) resetTry(); else state.trying = true;
-  render();
-});
-$("try-back").addEventListener("click", () => { resetTry(); render(); });
-
-function resetTry() {
-  state.trying = false;
-  state.tried = [];
-  state.tryResult = null;
-  state.tryPending = false;
-}
-
-// ---------- Go rules: replay with captures ----------
+// ---------- Go rules ----------
 function parsePoint(p, size) {
   if (!p || p === "pass") return null;
   const col = COLUMNS.indexOf(p[0]);
@@ -344,19 +152,19 @@ function group(stones, p, size) {
   const seen = new Set([p]);
   const todo = [p];
   let liberties = 0;
-  const libs = new Set();
   while (todo.length) {
     for (const n of neighbours(todo.pop(), size)) {
       const c = stones.get(n);
-      if (!c) { if (!libs.has(n)) { libs.add(n); liberties++; } }
+      if (!c) liberties++;
       else if (c === colour && !seen.has(n)) { seen.add(n); todo.push(n); }
     }
   }
   return { stones: seen, liberties };
 }
 
-// Place a move on a copy of `stones`; null if the point is taken or off the board.
-function play(stones, colour, p, size) {
+// The stones after `colour` plays at p; null if the point is taken, off the board, or the
+// move would take its own last liberty (`strict`; a record may hold such a move).
+function play(stones, colour, p, size, strict = true) {
   const next = new Map(stones);
   if (p === "pass") return next;
   if (!parsePoint(p, size) || next.has(p)) return null;
@@ -368,217 +176,288 @@ function play(stones, colour, p, size) {
     }
   }
   const own = group(next, p, size);
-  if (!own.liberties) for (const s of own.stones) next.delete(s); // suicide (some rules allow it)
+  if (!own.liberties) {
+    if (strict) return null;
+    for (const s of own.stones) next.delete(s);
+  }
   return next;
 }
 
-function replay(g) {
-  let stones = new Map();
-  for (const c of ["B", "W"]) for (const p of g.setup[c] || []) stones.set(p, c);
-  const out = [stones];
-  for (const [c, p] of g.move_list) {
-    stones = play(stones, c, p, g.size) || stones;
-    out.push(stones);
-  }
-  return out;
-}
-
-function toMove(t) {
-  const g = state.game;
-  if (t < g.move_list.length) return g.move_list[t][0];
-  if (t > 0) return g.move_list[t - 1][0] === "B" ? "W" : "B";
-  return g.first_player || "B";
+function sameStones(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [p, c] of a) if (b.get(p) !== c) return false;
+  return true;
 }
 
 const other = (c) => (c === "B" ? "W" : "B");
+const toPlay = (node) => (node.move ? other(node.move[0]) : state.board.first);
 
-// ---------- try a move ----------
-async function tryMove(p) {
-  const g = state.game;
-  if (state.tryPending) return;
-  const base = state.positions[state.turn];
-  let stones = base;
-  let colour = toMove(state.turn);
-  for (const m of state.tried) { stones = play(stones, m.color, m.point, g.size); colour = other(m.color); }
-  if (!play(stones, colour, p, g.size)) return; // taken
-  state.trying = true;
-  state.tried.push({ color: colour, point: p });
-  state.tryPending = true;
-  state.tryResult = null;
-  const gen = state.gen;
-  const sent = state.tried.length;
-  render();
-  try {
-    const res = await api("/api/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: g.id, turn: state.turn, moves: state.tried }),
-    }, TRY_MS);
-    if (gen !== state.gen || !state.trying || state.tried.length !== sent) return;
-    state.tryResult = res;
-  } catch (e) {
-    if (handleAuth(e)) return;
-    if (gen !== state.gen || !state.trying || state.tried.length !== sent) return;
-    state.tried.pop();
-    state.tryResult = { error: e.message };
-  } finally {
-    if (gen === state.gen && state.tried.length <= sent) state.tryPending = false;
+// ---------- the move tree ----------
+function setupStones(board) {
+  const stones = new Map();
+  for (const c of ["B", "W"]) for (const p of board.setup[c] || []) stones.set(p, c);
+  return stones;
+}
+
+function newTree(board) {
+  state.board = board;
+  state.root = { move: null, parent: null, children: [], next: 0, stones: setupStones(board), num: 0 };
+  state.cur = state.root;
+  state.engineError = "";
+  $("title").textContent = board.name || "Analysis";
+  document.title = `${board.name || "Analysis"} – Go review`;
+}
+
+function child(node, colour, point, stones) {
+  const c = { move: [colour, point], parent: node, children: [], next: 0, stones, num: node.num + 1 };
+  node.children.push(c);
+  node.next = node.children.length - 1;
+  return c;
+}
+
+// Play at p (or pass) for the side to move: an existing branch is followed, else a new one starts.
+function playAt(p) {
+  const node = state.cur;
+  const colour = toPlay(node);
+  const i = node.children.findIndex((c) => c.move[0] === colour && c.move[1] === p);
+  if (i >= 0) {
+    node.next = i;
+    goTo(node.children[i]);
+    return;
   }
+  const stones = play(node.stones, colour, p, state.board.size);
+  if (!stones) return flash(p === "pass" ? "" : `${p} cannot be played.`);
+  if (p !== "pass" && node.parent && sameStones(stones, node.parent.stones)) {
+    return flash(`${p} retakes a ko at once: play elsewhere first.`);
+  }
+  goTo(child(node, colour, p, stones));
+  saveLocal();
+}
+
+function goTo(node) {
+  if (!node) return;
+  if (node.parent) node.parent.next = node.parent.children.indexOf(node);
+  state.cur = node;
+  state.engineError = "";
   render();
 }
 
-function verdict(res) {
-  const lost = res.pointsLost ?? 0;
-  const best = res.before && res.before.best && res.before.best[0];
-  const bestText = best && best.move !== res.move[1] ? ` The engine's choice: ${best.move}.` : "";
-  if (lost < 0.5) return ["verdict-good", "✓ Good move", ` (loses ${lost.toFixed(1)} points).${bestText}`];
-  if (lost < 2) return ["verdict-small", "Small loss", `: ${lost.toFixed(1)} points.${bestText}`];
-  if (lost < 5) return ["verdict-bad", "✗ Mistake", `: loses ${lost.toFixed(1)} points.${bestText}`];
-  return ["verdict-bad", "✗ Big mistake", `: loses ${lost.toFixed(1)} points.${bestText}`];
+function lineEnd(node) {
+  while (node.children.length) node = node.children[node.next];
+  return node;
+}
+
+function movesTo(node) {
+  const out = [];
+  for (let n = node; n.move; n = n.parent) out.push(n.move);
+  return out.reverse();
+}
+
+let flashTimer = 0;
+function flash(text) {
+  if (!text) return;
+  $("move-info").textContent = text;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(renderMoveInfo, 2500);
+}
+
+// ---------- keep the board on the phone between visits ----------
+function encode(node) {
+  return node.children.length
+    ? { m: node.move, n: node.next, c: node.children.map(encode) }
+    : { m: node.move };
+}
+
+let saveTimer = 0;
+function saveLocal() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(BOARD_KEY, JSON.stringify({
+        board: state.board, tree: encode(state.root), at: movesTo(state.cur),
+      }));
+    } catch { /* storage full or off: the board still works */ }
+  }, 300);
+}
+
+function restoreLocal() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(BOARD_KEY) || "null"); } catch { saved = null; }
+  if (!saved || !saved.board || !saved.tree) return false;
+  try {
+    newTree(saved.board);
+    const build = (node, data) => {
+      for (const d of data.c || []) {
+        const [colour, p] = d.m;
+        const stones = play(node.stones, colour, p, state.board.size, false) || node.stones;
+        build(child(node, colour, p, stones), d);
+      }
+      node.next = Math.min(data.n || 0, Math.max(0, node.children.length - 1));
+    };
+    build(state.root, saved.tree);
+    let node = state.root;
+    for (const [colour, p] of saved.at || []) {
+      const c = node.children.find((k) => k.move[0] === colour && k.move[1] === p);
+      if (!c) break;
+      node = c;
+    }
+    state.cur = node;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- the engine ----------
+function setEngine(on) {
+  state.engineOn = on;
+  $("engine-switch").checked = on;
+  localStorage.setItem(ENGINE_KEY, on ? "on" : "off");
+  if (!on) stopAsking();
+  state.engineError = "";
+  render();
+}
+
+$("engine-switch").addEventListener("change", (e) => setEngine(e.target.checked));
+
+function stopAsking() {
+  clearTimeout(state.askTimer);
+  state.askTimer = 0;
+  if (state.asking) state.asking.controller.abort();
+  state.asking = null;
+}
+
+// Ask for the shown position unless it is known or already asked for.
+function scheduleAsk() {
+  if (!state.engineOn) return;
+  const node = state.cur;
+  if ((node.analysis && !node.analysis.quick) || (state.asking && state.asking.node === node)) return;
+  if (state.engineError) return; // waits for "Try again"
+  if (!state.token && $("token-dialog").open) return;
+  stopAsking();
+  state.askTimer = setTimeout(() => ask(node), ASK_DELAY_MS);
+}
+
+async function ask(node) {
+  if (!state.token) {
+    askToken("", () => { state.engineError = ""; render(); });
+    return;
+  }
+  const quick = !node.analysis;
+  const controller = new AbortController();
+  state.asking = { node, controller };
+  renderEngineStatus();
+  const b = state.board;
+  try {
+    const res = await api("/api/position", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        size: b.size, komi: b.komi, rules: b.rules, first: b.first,
+        black: b.setup.B || [], white: b.setup.W || [],
+        moves: movesTo(node).map(([color, point]) => ({ color, point })),
+        visits: quick ? QUICK_VISITS : undefined,
+      }),
+      signal: controller.signal,
+    }, ANALYSE_MS);
+    node.analysis = { ...res, quick };
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    if (state.asking && state.asking.node === node) state.asking = null;
+    if (handleAuth(e, () => { state.engineError = ""; render(); })) return;
+    state.engineError = e.message;
+  }
+  if (state.asking && state.asking.node === node) state.asking = null;
+  render();
 }
 
 // ---------- drawing ----------
 function el(tag, attrs = {}, ...kids) {
-  const ns = ["svg", "rect", "line", "circle", "text", "path", "g", "polyline"].includes(tag);
+  const ns = ["svg", "rect", "line", "circle", "text", "tspan", "g"].includes(tag);
   const e = ns ? document.createElementNS(SVG, tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
   for (const k of kids) e.append(k);
   return e;
 }
 
-function fmtLead(lead) {
-  return `${lead >= 0 ? "B" : "W"}+${Math.abs(lead).toFixed(1)}`;
-}
-
-function fmtWin(wrBlack, colour) {
-  const wr = colour === "B" ? wrBlack : 1 - wrBlack;
-  return `${colour} ${Math.round(wr * 100)}%`;
-}
+const pct = (wr) => `${Math.round(wr * 100)}%`;
+const signed = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}`;
+const fmtLead = (lead) => `${lead >= 0 ? "B" : "W"}+${Math.abs(lead).toFixed(1)}`;
 
 function render() {
-  const g = state.game;
-  if (!g) return;
-  const t = state.turn;
-  const total = g.move_list.length;
-  const info = state.review && state.review.turns[t];
-  $("slider").value = String(t);
-  $("slider").disabled = state.trying;
-  for (const id of ["first", "prev"]) $(id).disabled = state.trying || t === 0;
-  for (const id of ["next", "last"]) $(id).disabled = state.trying || t === total;
-  $("try-toggle").setAttribute("aria-pressed", String(state.trying));
-  $("best-toggle").setAttribute("aria-pressed", String(state.showBest));
-
-  // the position shown: the game at turn t, plus any tried moves
-  let stones = state.positions[t];
-  let shown = info;
-  let lastPoint = t > 0 ? g.move_list[t - 1][1] : null;
-  const triedNums = new Map();
-  if (state.trying) {
-    state.tried.forEach((m, i) => {
-      stones = play(stones, m.color, m.point, g.size) || stones;
-      triedNums.set(m.point, i + 1);
-      lastPoint = m.point;
-    });
-    shown = state.tryResult && !state.tryResult.error ? state.tryResult : (state.tried.length ? null : info);
-  }
-  const nextMove = !state.trying && t < total ? g.move_list[t] : null;
-  const mover = state.trying && state.tried.length ? other(state.tried.at(-1).color) : toMove(t);
-  drawBoard(stones, {
-    last: lastPoint, next: nextMove && nextMove[1], tried: triedNums,
-    best: state.showBest && shown ? shown.best : [], mover,
-  });
-
-  // move line and evaluation
-  if (state.trying) {
-    $("move-info").textContent = state.tried.length
-      ? `Trying after move ${t}: ${state.tried.map((m) => `${m.color} ${m.point}`).join(", ")}`
-      : `Trying after move ${t}. Tap a point for ${mover}.`;
-  } else if (t === 0) {
-    $("move-info").textContent = `Start · ${total} moves · ${toMove(0)} to play`;
-  } else {
-    const [c, p] = g.move_list[t - 1];
-    const lost = info && info.pointsLost;
-    $("move-info").textContent = `Move ${t} · ${c} ${p}` + (lost ? ` · lost ${lost.toFixed(1)}` : "");
-  }
-  $("eval-info").textContent = shown ? `${fmtWin(shown.winrate, "B")} · ${fmtLead(shown.scoreLead)}` : "";
-
-  renderTry();
-  renderBestList(shown, mover);
-  renderMistakes();
-  drawGraph();
+  if (!state.board) return;
+  const node = state.cur;
+  const a = state.engineOn ? node.analysis : null;
+  $("first").disabled = $("prev").disabled = !node.parent;
+  $("next").disabled = $("last").disabled = !node.children.length;
+  drawBoard(node, a);
+  drawWinbar(a);
+  renderMoveInfo();
+  renderEngineStatus();
+  scheduleAsk();
 }
 
-function renderTry() {
-  const banner = $("try-banner");
-  banner.hidden = !state.trying;
-  $("board").classList.toggle("trying", state.trying);
-  if (!state.trying) return;
-  const p = $("try-text");
-  const r = state.tryResult;
-  if (state.tryPending) p.textContent = "The engine is looking at your move…";
-  else if (r && r.error) p.textContent = `That did not work: ${r.error}`;
-  else if (r && r.move) {
-    const [cls, head, rest] = verdict(r);
-    p.replaceChildren(el("span", { class: cls }, head), rest, " Tap again to continue the line.");
-  } else p.textContent = `Tap a point to play ${toMove(state.turn)} there.`;
+function renderMoveInfo() {
+  const node = state.cur;
+  const mover = toPlay(node);
+  const siblings = node.parent ? node.parent.children.length : 1;
+  const where = siblings > 1 ? ` · branch ${node.parent.children.indexOf(node) + 1} of ${siblings}` : "";
+  const ahead = lineEnd(node).num - node.num;
+  const last = node.move ? `Move ${node.num}: ${node.move[0]} ${node.move[1] === "pass" ? "passes" : node.move[1]}` : "Start";
+  $("move-info").textContent = `${last}${where} · ${mover} to play${ahead ? ` · ${ahead} more` : ""}`;
 }
 
-function renderBestList(shown, mover) {
-  const list = $("best-list");
-  list.replaceChildren();
-  if (!shown || !shown.best || !shown.best.length) {
-    const msg = state.tryPending ? "Waiting for the engine…"
-      : state.review && state.review.status === "running" ? "Not reviewed yet: the review is still running."
-      : state.review ? "No moves for this position." : "Loading the review…";
-    list.append(el("li", { class: "muted small" }, msg));
+function renderEngineStatus() {
+  const s = $("engine-status");
+  const info = $("eval-info");
+  s.replaceChildren();
+  if (!state.engineOn) {
+    info.textContent = "Engine off";
+    s.textContent = "Tap the board to place stones. Turn the engine on for its best moves.";
     return;
   }
-  shown.best.forEach((b, i) => {
-    const row = el("button", { class: "row", type: "button" },
-      el("span", { class: "rank" }, String(i + 1)),
-      el("span", {}, `${b.move} · ${fmtWin(b.winrate, mover)}`),
-      el("span", { class: "val" }, fmtLead(b.scoreLead)));
-    row.setAttribute("aria-label", `Try ${b.move}`);
-    row.addEventListener("click", () => { if (b.move !== "pass") tryMove(b.move); });
-    list.append(el("li", {}, row));
-  });
-}
-
-function renderMistakes() {
-  const list = $("mistakes");
-  list.replaceChildren();
-  const r = state.review;
-  if (!r || r.status !== "done") {
-    list.append(el("li", { class: "muted small" },
-      r ? "Shown when the review is finished." : "Loading the review…"));
+  const a = state.cur.analysis;
+  if (a) {
+    const mover = a.toPlay;
+    const top = a.best[0];
+    info.textContent = `${fmtLead(a.scoreLead)} · Black ${pct(a.winrate)}`;
+    s.textContent = top
+      ? `Best for ${mover}: ${top.move} (win ${pct(mover === "B" ? top.winrate : 1 - top.winrate)}, ` +
+        `score ${signed(mover === "B" ? top.scoreLead : -top.scoreLead)}) · ${a.visits} visits`
+      : `${a.visits} visits`;
+    if (a.quick) s.textContent += " · a closer look is coming";
     return;
   }
-  if (!r.mistakes.length) {
-    list.append(el("li", { class: "muted small" }, "No move lost points."));
+  if (state.engineError) {
+    info.textContent = "Engine stopped";
+    const retry = el("button", { class: "link", type: "button" }, "Try again");
+    retry.addEventListener("click", () => { state.engineError = ""; render(); });
+    s.append(el("span", { class: "error" }, state.engineError), " ", retry);
     return;
   }
-  for (const m of r.mistakes) {
-    const cls = m.pointsLost >= 5 ? "lost-big" : m.pointsLost >= 2 ? "lost-mid" : "";
-    const row = el("button", { class: "row", type: "button" },
-      el("span", { class: "rank" }, String(m.turn)),
-      el("span", {}, `${m.move[0]} ${m.move[1]}`),
-      el("span", { class: `val ${cls}` }, `−${m.pointsLost.toFixed(1)}`));
-    row.setAttribute("aria-label", `Move ${m.turn}, ${m.move[0]} ${m.move[1]}, lost ${m.pointsLost} points: show the position before it`);
-    if (!state.trying && state.turn === m.turn - 1) row.classList.add("current");
-    // jump to the position before the mistake: the engine's choices and the move played (dashed)
-    row.addEventListener("click", () => { resetTry(); setTurn(m.turn - 1); scrollToBoard(); });
-    list.append(el("li", {}, row));
-  }
+  info.textContent = "Thinking…";
+  s.textContent = "The engine on the PC is looking at this position.";
 }
 
-function scrollToBoard() {
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  $("board").scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+function drawWinbar(a) {
+  const svg = $("winbar");
+  const parts = [el("rect", { class: "bar-w", x: 0, y: 0, width: 100, height: 10 })];
+  if (a) parts.push(el("rect", { class: "bar-b", x: 0, y: 0, width: (a.winrate * 100).toFixed(2), height: 10 }));
+  parts.push(el("line", { class: "bar-mid", x1: 50, y1: 0, x2: 50, y2: 10 }));
+  svg.replaceChildren(...parts);
+  svg.classList.toggle("idle", !a);
 }
 
-function drawBoard(stones, opt) {
-  const g = state.game;
-  const n = g.size;
+function quality(loss, i) {
+  if (i === 0) return "q-top";
+  if (loss < 1) return "q-ok";
+  if (loss < 3) return "q-mid";
+  return "q-bad";
+}
+
+function drawBoard(node, a) {
+  const n = state.board.size;
+  const stones = node.stones;
   const svg = $("board");
   const span = n + 1 + PAD; // a cell of margin on each side, a little more for the labels
   svg.setAttribute("viewBox", `${-PAD} 0 ${span} ${span}`);
@@ -597,31 +476,32 @@ function drawBoard(stones, opt) {
   for (const [c, r] of stars(n)) parts.push(el("circle", { class: "star", cx: 1 + c, cy: n - r, r: 0.12 }));
   for (const [p, c] of stones) {
     const at = xy(p);
-    if (!at) continue;
-    parts.push(el("circle", { class: c === "B" ? "b" : "w", cx: at[0], cy: at[1], r: 0.47, "stroke-width": 0.04 }));
-    const num = opt.tried.get(p);
-    if (num) {
-      parts.push(el("text", { class: c === "B" ? "num-b" : "num-w", x: at[0], y: at[1], "font-size": 0.5 }, String(num)));
-    }
+    if (at) parts.push(el("circle", { class: c === "B" ? "b" : "w", cx: at[0], cy: at[1], r: 0.47, "stroke-width": 0.04 }));
   }
-  if (opt.last && xy(opt.last) && !opt.tried.has(opt.last)) {
-    const [x, y] = xy(opt.last);
-    parts.push(el("circle", { class: "last", cx: x, cy: y, r: 0.22, "stroke-width": 0.09 }));
+  const last = node.move && xy(node.move[1]);
+  if (last) parts.push(el("circle", { class: "last", cx: last[0], cy: last[1], r: 0.22, "stroke-width": 0.09 }));
+  if (a && a.best.length) {
+    const sign = a.toPlay === "B" ? 1 : -1;
+    const topLead = a.best[0].scoreLead * sign;
+    a.best.forEach((b, i) => {
+      const at = xy(b.move);
+      if (!at || stones.has(b.move)) return;
+      const lead = b.scoreLead * sign;
+      const wr = a.toPlay === "B" ? b.winrate : 1 - b.winrate;
+      parts.push(el("g", { class: `best ${quality(topLead - lead, i)}` },
+        el("circle", { cx: at[0], cy: at[1], r: 0.48 }),
+        el("text", { class: "best-win", x: at[0], y: at[1] - 0.12, "font-size": 0.36 }, String(Math.round(wr * 100))),
+        el("text", { class: "best-score", x: at[0], y: at[1] + 0.24, "font-size": 0.27 }, signed(lead))));
+    });
   }
-  (opt.best || []).forEach((b, i) => {
-    const at = xy(b.move);
-    if (!at || stones.has(b.move)) return;
-    const wr = opt.mover === "B" ? b.winrate : 1 - b.winrate;
-    parts.push(el("circle", { class: `best${i === 0 ? " top" : ""}`, cx: at[0], cy: at[1], r: 0.46 }));
-    parts.push(el("text", { class: "best-label", x: at[0], y: at[1], "font-size": 0.38 }, String(Math.round(wr * 100))));
-  });
-  if (opt.next && xy(opt.next)) {
-    const [x, y] = xy(opt.next);
-    parts.push(el("circle", { class: "next", cx: x, cy: y, r: 0.5, "stroke-width": 0.09 }));
+  const nxt = node.children.length && node.children[node.next].move;
+  const nextAt = nxt && xy(nxt[1]);
+  if (nextAt && !(a && a.best.some((b) => b.move === nxt[1]))) {
+    parts.push(el("circle", { class: `next next-${nxt[0]}`, cx: nextAt[0], cy: nextAt[1], r: 0.42, "stroke-width": 0.07 }));
   }
   svg.replaceChildren(...parts);
-  const where = opt.next ? `; next played: ${opt.next}` : "";
-  svg.setAttribute("aria-label", `Go board, ${n} by ${n}, ${stones.size} stones${where}`);
+  const shown = a ? `; engine's first choice ${a.best[0] ? a.best[0].move : "none"}` : "";
+  svg.setAttribute("aria-label", `Go board, ${n} by ${n}, ${stones.size} stones, ${toPlay(node)} to play${shown}`);
 }
 
 function stars(n) {
@@ -634,36 +514,20 @@ function stars(n) {
   return pts;
 }
 
-function drawGraph() {
-  const g = state.game;
-  const svg = $("graph");
-  const total = g.move_list.length;
-  const turns = (state.review && state.review.turns) || {};
-  const W = 300;
-  const x = (t) => (total ? (t / total) * W : 0);
-  const known = Object.values(turns);
-  const maxLead = Math.max(5, ...known.map((t) => Math.abs(t.scoreLead)));
-  const bw = Math.max(W / (total + 1), 0.5);
-  const parts = [el("line", { class: "mid", x1: 0, y1: 50, x2: W, y2: 50 })];
-  for (const t of known) {
-    const h = (Math.abs(t.scoreLead) / maxLead) * 48;
-    const y = t.scoreLead >= 0 ? 50 - h : 50;
-    parts.push(el("rect", { class: t.scoreLead >= 0 ? "score-b" : "score-w", x: x(t.turn) - bw / 2, y, width: bw, height: h }));
-  }
-  let d = "";
-  for (let t = 0; t <= total; t++) {
-    if (!turns[t]) continue;
-    d += `${d ? "L" : "M"}${x(t).toFixed(2)},${((1 - turns[t].winrate) * 100).toFixed(2)}`;
-  }
-  if (d) parts.push(el("path", { class: "win", d }));
-  const cx = x(state.turn);
-  parts.push(el("line", { class: "cursor", x1: cx, y1: 0, x2: cx, y2: 100 }));
-  svg.replaceChildren(...parts);
-}
+// ---------- controls ----------
+$("first").addEventListener("click", () => goTo(state.root));
+$("prev").addEventListener("click", () => goTo(state.cur.parent));
+$("next").addEventListener("click", () => goTo(state.cur.children[state.cur.next]));
+$("last").addEventListener("click", () => goTo(lineEnd(state.cur)));
+$("pass").addEventListener("click", () => playAt("pass"));
+document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]") || e.target.matches("input, textarea")) return;
+  if (e.key === "ArrowLeft") goTo(state.cur.parent);
+  else if (e.key === "ArrowRight") goTo(state.cur.children[state.cur.next]);
+});
 
-// ---------- touch: board taps and swipes, graph scrubbing ----------
 function boardPoint(ev) {
-  const n = state.game.size;
+  const n = state.board.size;
   const r = $("board").getBoundingClientRect();
   const cell = r.width / (n + 1 + PAD);
   const col = Math.round((ev.clientX - r.left) / cell - PAD) - 1;
@@ -673,65 +537,203 @@ function boardPoint(ev) {
 }
 
 let press = null;
-$("board").addEventListener("pointerdown", (ev) => {
-  press = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-});
+$("board").addEventListener("pointerdown", (ev) => { press = { x: ev.clientX, y: ev.clientY, id: ev.pointerId }; });
 $("board").addEventListener("pointercancel", () => { press = null; });
 $("board").addEventListener("pointerup", (ev) => {
-  if (!press || press.id !== ev.pointerId || !state.game) return;
-  const dx = ev.clientX - press.x;
-  const dy = ev.clientY - press.y;
+  if (!press || press.id !== ev.pointerId) return;
+  const moved = Math.hypot(ev.clientX - press.x, ev.clientY - press.y);
   press = null;
-  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-    if (!state.trying) step(dx < 0 ? 1 : -1); // swipe left: forward
-    return;
-  }
-  if (Math.abs(dx) > 12 || Math.abs(dy) > 12) return; // a scroll, not a tap
-  if (state.trying) {
-    const p = boardPoint(ev);
-    if (p) tryMove(p);
-    return;
-  }
-  const r = $("board").getBoundingClientRect();
-  step(ev.clientX - r.left > r.width / 2 ? 1 : -1); // tap the right half: forward
+  if (moved > 12) return; // a scroll, not a tap
+  const p = boardPoint(ev);
+  if (p) playAt(p);
 });
 
-function graphJump(ev) {
-  if (!state.game || state.trying) return;
-  const r = $("graph").getBoundingClientRect();
-  const f = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
-  setTurn(Math.round(f * state.game.move_list.length));
-}
-let scrubbing = false;
-$("graph").addEventListener("pointerdown", (ev) => { scrubbing = true; graphJump(ev); });
-$("graph").addEventListener("pointermove", (ev) => { if (scrubbing) graphJump(ev); });
-for (const t of ["pointerup", "pointercancel", "pointerleave"]) {
-  $("graph").addEventListener(t, () => { scrubbing = false; });
+// ---------- SGF out ----------
+function sgfPoint(p, size) {
+  const q = parsePoint(p, size);
+  if (!q) return ""; // a pass
+  return String.fromCharCode(97 + q.col) + String.fromCharCode(97 + (size - 1 - q.row));
 }
 
-route();
+const sgfText = (s) => String(s).replace(/\\/g, "\\\\").replace(/]/g, "\\]");
 
-// ---------- add a game ----------
-$("add-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const status = $("add-status");
-  const file = $("add-file").files[0];
-  const text = $("add-text").value.trim();
-  if (!file && !text) { status.textContent = "Choose a file or paste the SGF text first."; return; }
+function toSgf() {
+  const b = state.board;
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  let head = `;GM[1]FF[4]CA[UTF-8]AP[go-study]SZ[${b.size}]KM[${b.komi}]RU[${RULES_SGF[b.rules] || "Japanese"}]DT[${date}]`;
+  if (b.name) head += `GN[${sgfText(b.name)}]`;
+  for (const [c, prop] of [["B", "AB"], ["W", "AW"]]) {
+    const pts = b.setup[c] || [];
+    if (pts.length) head += prop + pts.map((p) => `[${sgfPoint(p, b.size)}]`).join("");
+  }
+  if (!state.root.children.length || b.first !== "B") head += `PL[${b.first}]`;
+  const out = [head];
+  // a loop along each line, a new call only where it branches
+  const walk = (start) => {
+    let node = start;
+    let text = "";
+    for (;;) {
+      text += `;${node.move[0]}[${sgfPoint(node.move[1], b.size)}]`;
+      if (node.children.length === 1) { node = node.children[0]; continue; }
+      for (const c of node.children) text += `(${walk(c)})`;
+      return text;
+    }
+  };
+  const kids = state.root.children;
+  if (kids.length === 1) out.push(walk(kids[0]));
+  else for (const c of kids) out.push(`(${walk(c)})`);
+  return `(${out.join("")})\n`;
+}
+
+function fileName() {
+  const d = new Date();
+  const two = (x) => String(x).padStart(2, "0");
+  const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`;
+  const base = (state.board.name || "go-study").replace(/\.sgf$/i, "").replace(/[^\p{L}\p{N} ._-]+/gu, "_").slice(0, 60);
+  return `${base} ${stamp}.sgf`;
+}
+
+$("save-sgf").addEventListener("click", () => {
+  const blob = new Blob([toSgf()], { type: "application/x-go-sgf" });
+  const url = URL.createObjectURL(blob);
+  const a = el("a", { href: url, download: fileName() });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  flash(`Saved ${fileName()} to this phone's downloads.`);
+});
+
+$("save-pc").addEventListener("click", async () => {
+  const status = $("save-pc-status");
   status.textContent = "Saving…";
   try {
-    const body = file ? await file.arrayBuffer() : new TextEncoder().encode(text);
-    const name = file ? file.name : "pasted game.sgf";
-    const res = await api(`/api/games?name=${encodeURIComponent(name)}`, {
-      method: "POST", body, headers: { "Content-Type": "application/octet-stream" },
+    const res = await api(`/api/games?name=${encodeURIComponent(fileName())}`, {
+      method: "POST", body: new TextEncoder().encode(toSgf()),
+      headers: { "Content-Type": "application/octet-stream" },
     });
-    $("add-file").value = "";
-    $("add-text").value = "";
-    status.textContent = res.already ? "That game is already in your list." : "Saved.";
+    status.textContent = res.already ? "The same game is already in the games folder." : `Saved in the games folder as ${res.id}.`;
     state.games = null;
-    await showList(true);
   } catch (e) {
-    if (handleAuth(e)) return;
+    if (handleAuth(e, () => $("save-pc").click())) return;
     status.textContent = e.message;
   }
 });
+
+// ---------- the menu: new game, open a game ----------
+$("menu-open").addEventListener("click", () => {
+  $("new-komi").value = String(state.board.komi);
+  for (const r of document.querySelectorAll('input[name="size"]')) r.checked = Number(r.value) === state.board.size;
+  $("open-status").textContent = "";
+  $("save-pc-status").textContent = "";
+  $("menu").showModal();
+});
+
+for (const b of document.querySelectorAll("[data-close]")) {
+  b.addEventListener("click", () => b.closest("dialog").close());
+}
+for (const d of document.querySelectorAll("dialog")) {
+  // a tap on the backdrop closes it (browsers without closedby="any")
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+}
+
+$("new-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const komi = Number($("new-komi").value);
+  const err = $("new-error");
+  if (!Number.isFinite(komi) || komi < -150 || komi > 150 || Math.round(komi * 2) !== komi * 2) {
+    err.textContent = "Komi is a number in half points, like 6.5 or 7.";
+    err.hidden = false;
+    $("new-komi").focus();
+    return;
+  }
+  err.hidden = true;
+  const size = Number(new FormData(ev.target).get("size"));
+  stopAsking();
+  newTree({ size, komi, rules: "japanese", setup: { B: [], W: [] }, first: "B", name: "" });
+  saveLocal();
+  $("menu").close();
+  render();
+});
+
+function openRecord(g) {
+  stopAsking();
+  newTree({
+    size: g.size, komi: g.komi, rules: g.rules, setup: g.setup,
+    first: g.first_player || "B", name: g.name || "",
+  });
+  let node = state.root;
+  for (const [colour, p] of g.move_list) {
+    const stones = play(node.stones, colour, p, g.size, false) || node.stones;
+    node = child(node, colour, p, stones);
+  }
+  state.cur = state.root;
+  saveLocal();
+  $("menu").close();
+  render();
+}
+
+$("open-file").addEventListener("change", async () => {
+  const file = $("open-file").files[0];
+  const status = $("open-status");
+  if (!file) return;
+  status.textContent = "Reading…";
+  try {
+    const g = await api("/api/parse", {
+      method: "POST", body: await file.arrayBuffer(),
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+    g.name = g.name && g.name !== "phone" ? g.name : file.name.replace(/\.sgf$/i, "");
+    $("open-file").value = "";
+    openRecord(g);
+  } catch (e) {
+    if (handleAuth(e, () => $("open-file").dispatchEvent(new Event("change")))) return;
+    status.textContent = `That file could not be opened: ${e.message}`;
+  }
+});
+
+$("pc-games").addEventListener("toggle", () => { if ($("pc-games").open) loadGames(); });
+$("search").addEventListener("input", renderGames);
+
+async function loadGames() {
+  if (state.games) return renderGames();
+  $("list-status").textContent = "Loading the games folder…";
+  try {
+    state.games = (await api("/api/games")).games;
+  } catch (e) {
+    if (handleAuth(e, loadGames)) return;
+    $("list-status").textContent = e.message;
+    return;
+  }
+  renderGames();
+}
+
+function renderGames() {
+  const q = $("search").value.trim().toLowerCase();
+  const games = state.games || [];
+  const shown = games.filter((g) => !q || [g.name, g.date, g.id].join(" ").toLowerCase().includes(q));
+  $("list-status").textContent = games.length
+    ? (q ? `${shown.length} of ${games.length} games match.` : `${games.length} game${games.length === 1 ? "" : "s"}.`)
+    : "No .sgf files in the games folder yet.";
+  $("games").replaceChildren(...shown.map((g) => {
+    const b = el("button", { class: "game", type: "button" },
+      el("span", { class: "game-name" }, g.name || g.id),
+      el("span", { class: "game-meta" }, [g.date, `${g.moves} moves`, `${g.size}×${g.size}`].filter(Boolean).join(" · ")));
+    b.addEventListener("click", async () => {
+      $("open-status").textContent = "Opening…";
+      try {
+        openRecord(await api(`/api/game?id=${encodeURIComponent(g.id)}`));
+      } catch (e) {
+        if (handleAuth(e)) return;
+        $("open-status").textContent = e.message;
+      }
+    });
+    return el("li", {}, b);
+  }));
+}
+
+// ---------- start ----------
+$("engine-switch").checked = state.engineOn;
+if (!restoreLocal()) newTree({ size: 19, komi: 6.5, rules: "japanese", setup: { B: [], W: [] }, first: "B", name: "" });
+render();
