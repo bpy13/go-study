@@ -88,6 +88,11 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
 
 ## Milestone 2: Phone review page
 
+- [ ] **Task 3b: no personal detail anywhere in this public repo, the owner's first name included** (sonnet) <!-- task id=3b model=sonnet -->
+  - Why: the owner, 2026-12-08: "there should never be any personal info from public repo". The docs still call the owner by his first name (decisions, plan, CLAUDE.md, README, board), which the scan does not catch.
+  - What: replace the first name everywhere in the working tree with "the owner" (quotes stay as quotes, attributed to "the owner"); add a scan rule that fails on that first name as a whole word, reading the name from an untracked local file (`local.json`, already ignored) or an environment variable so the name itself is never written into the repo or the test, and say in the README how a clone without that file behaves (rule skipped, said in the test output). Check commit messages and author fields in the history for the name or any other personal detail and LIST what you find in the Result; do not rewrite history (that needs the owner's word). Check the GitHub repo description and topics too.
+  - Done when: a search of the working tree for the first name finds nothing, pytest and ruff pass, CI is green, and the Result lists any history findings.
+
 - [ ] **Task 4: analysis server** (opus) (slot 1 only) needs: Task 2 <!-- task id=4 slot=1 needs=2 model=opus -->
   - What: `gostudy.server` (FastAPI) and `tools\serve.ps1` (start detached, `-Stop`). One
     long-lived KataGo analysis-engine process from `engine/current`; it restarts by itself after

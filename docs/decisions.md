@@ -59,3 +59,5 @@ rather than deleting them). Nothing the owner didn't say is recorded as his deci
   "then still proceed to build the repo ..."; "make it public also"; "and hide the personal part
   like my private link etc.") The rules that keep personal things out are in `CLAUDE.md`.
 - Name `go-study` (Claude's default, offered to the owner with the questions).
+- 2026-12-08 (the owner), Task 3 checkpoint: "katrain works". Game records: "I'll copy later".
+- 2026-12-08 (the owner): "there should never be any personal info from public repo". His first name comes out of every file and the scan fails on it from now on (Task 3b).
