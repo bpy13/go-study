@@ -1,0 +1,199 @@
+"""The review server for the phone page (FastAPI, port 8030 on all interfaces).
+
+    python -m gostudy.server            serve (tools\\serve.ps1 starts it detached)
+
+Every /api request needs the access token from local.json (generated on first start), sent as
+"Authorization: Bearer <token>" or "X-Token: <token>". Game records are read from games/ only.
+Logs (logs/server.log) name players by initials only and never hold a record's file name.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hmac
+import json
+import logging
+import logging.handlers
+import secrets
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from gostudy import records
+from gostudy.engine import Engine, EngineError
+from gostudy.review import Reviews
+
+ROOT = Path(__file__).resolve().parents[2]
+PORT = 8030
+HOST = "0.0.0.0"
+# Visits per position. Measured in Task 4 (docs/study-results/review-speed.md): a 250-move
+# game takes about a minute alone at this setting. Both can be set in local.json.
+DEFAULT_VISITS = 160
+DEFAULT_TRY_VISITS = 400
+MAX_VISITS = 10000
+
+log = logging.getLogger("gostudy.server")
+
+
+def load_settings(root: Path) -> dict:
+    """local.json (git-ignored): the token, made on first start, and the visits settings."""
+    path = root / "local.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    changed = False
+    if not isinstance(data.get("token"), str) or len(data["token"]) < 20:
+        data["token"] = secrets.token_urlsafe(24)
+        changed = True
+    for key, default in (("visits", DEFAULT_VISITS), ("try_visits", DEFAULT_TRY_VISITS)):
+        if not isinstance(data.get(key), int) or not 1 <= data[key] <= MAX_VISITS:
+            data[key] = default
+            changed = True
+    if changed:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    return data
+
+
+class Move(BaseModel):
+    color: str = Field(pattern="^[BW]$")
+    point: str = Field(pattern="^([A-HJ-T](1[0-9]|[1-9])|pass)$")
+
+
+class TryRequest(BaseModel):
+    id: str
+    turn: int = Field(ge=0)
+    moves: list[Move] = Field(default_factory=list, max_length=60)
+    visits: int | None = Field(default=None, ge=1, le=MAX_VISITS)
+
+
+def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = True) -> FastAPI:
+    settings = load_settings(root)
+    token = settings["token"].encode()
+    engine = engine or Engine(root)
+    library = records.Library(root / "games")
+    reviews = Reviews(root, engine, library)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if warm:  # start the engine now, so the first review does not wait for it
+            threading.Thread(target=_warm, args=(engine,), daemon=True).start()
+        yield
+        engine.close()
+
+    app = FastAPI(title="go-study review", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.engine, app.state.reviews, app.state.settings = engine, reviews, settings
+
+    def need_token(request: Request) -> None:
+        given = request.headers.get("x-token", "")
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            given = auth[7:].strip()
+        if not hmac.compare_digest(given.encode(), token):
+            raise HTTPException(401, "wrong or missing access token")
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        t0 = time.monotonic()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        log.info(
+            "%s %s %s %.0f ms", request.method, getattr(route, "path", "?"),
+            response.status_code, (time.monotonic() - t0) * 1000,
+        )  # fmt: skip
+        return response
+
+    @app.exception_handler(records.RecordError)
+    async def record_error(request: Request, exc: records.RecordError):
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.exception_handler(EngineError)
+    async def engine_error(request: Request, exc: EngineError):
+        status = 400 if "refused" in str(exc) else 503
+        return JSONResponse({"detail": str(exc)}, status_code=status)
+
+    auth = [Depends(need_token)]
+
+    @app.get("/api/games", dependencies=auth)
+    def list_games():
+        games, broken = library.scan()
+        return {"games": [g.summary() for g in games], "skipped": broken}
+
+    @app.get("/api/game", dependencies=auth)
+    def one_game(id: str):
+        return library.get(id).detail()
+
+    @app.get("/api/review", dependencies=auth)
+    def review(id: str, visits: int | None = None):
+        v = visits or settings["visits"]
+        if not 1 <= v <= MAX_VISITS:
+            raise HTTPException(422, f"visits must be 1 to {MAX_VISITS}")
+        out = reviews.review(id, v)
+        if out.get("status") == "error":
+            return JSONResponse(out, status_code=503)
+        return out
+
+    @app.post("/api/analyze", dependencies=auth)
+    def analyze(req: TryRequest):
+        game = library.get(req.id)
+        for m in req.moves:
+            if m.point != "pass" and (
+                records.COLUMNS.index(m.point[0]) >= game.size or int(m.point[1:]) > game.size
+            ):
+                raise HTTPException(422, f"{m.point} is off a {game.size}x{game.size} board")
+        try:
+            return reviews.analyze(
+                req.id, req.turn, [(m.color, m.point) for m in req.moves],
+                req.visits or settings["try_visits"],
+            )  # fmt: skip
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/status", dependencies=auth)
+    def status():
+        return {"engine": engine.version, "visits": settings["visits"]}
+
+    return app
+
+
+def _warm(engine: Engine) -> None:
+    try:
+        engine.start()
+    except (EngineError, OSError) as e:
+        log.warning("engine not started: %s", e)
+
+
+def setup_logging(root: Path) -> None:
+    (root / "logs").mkdir(exist_ok=True)
+    handler = logging.handlers.RotatingFileHandler(
+        root / "logs" / "server.log", maxBytes=2_000_000, backupCount=2, encoding="utf-8"
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handlers: list[logging.Handler] = [handler]
+    if sys.stderr is not None:  # none under pythonw (the detached start)
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, handlers=handlers)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import uvicorn
+
+    ap = argparse.ArgumentParser(prog="gostudy.server")
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--host", default=HOST)
+    args = ap.parse_args(argv)
+    setup_logging(ROOT)
+    app = create_app(ROOT)
+    log.info("serving on port %d", args.port)
+    # access_log off: uvicorn's line would carry the query string (a record's file name).
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False, log_config=None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

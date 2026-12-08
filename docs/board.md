@@ -1,7 +1,6 @@
 # Board: go-study
 
 ## Workers
-- slot 1: Task 4 (analysis server), building
 
 ## Ready to build
 

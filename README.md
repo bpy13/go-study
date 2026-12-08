@@ -59,3 +59,24 @@ tools\update.ps1 -Rollback   # engine/network back to the previous version
 ```
 
 To go back to an older KaTrain by hand: `pip install katrain==<version>`, then `tools\katrain.ps1`.
+
+## Review server (for the phone page)
+
+```powershell
+tools\serve.ps1          # start it in the background (no window), port 8030 on all interfaces
+tools\serve.ps1 -Status  # does it run?
+tools\serve.ps1 -Stop    # stop it (and its engine)
+```
+
+- On first start it writes `local.json` (never committed) with an access token. Every request
+  needs it, as `Authorization: Bearer <token>`; the phone page asks for it once.
+- It lists the records in `games/` (sub-folders too; nothing outside `games/` is read) and says
+  why a file it cannot read was skipped. Board sizes up to 19, handicap, komi and rules come
+  from the record.
+- A whole-game review takes about a minute for 250 moves at the default 160 visits per position
+  (`visits` in `local.json`; numbers in `docs/study-results/review-speed.md`). It is kept under
+  `cache/review/`, so a game is analysed once per engine version and visits setting.
+- The engine runs below normal priority and shares the graphics card with queue jobs (slower,
+  never stopping them). After a weekly engine update the server switches to the new engine by
+  itself; if the engine crashes it starts it again.
+- Log: `logs\server.log` (players by initials only).

@@ -1,0 +1,232 @@
+"""The review server against a fake engine (tests/fakes/fake_katago.py) and records made here."""
+
+import json
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gostudy import records, server
+
+FAKE_ENGINE = Path(__file__).with_name("fakes") / "fake_katago.py"
+
+GAME19 = b"(;GM[1]FF[4]SZ[19]KM[6.5]RU[Chinese]PB[Black Player]PW[White Player]DT[2026-01-02]" \
+    b"RE[B+R];B[pd];W[dp];B[pp];W[dd];B[];W[qf])"
+GAME13_HANDICAP = b"(;GM[1]FF[4]SZ[13]HA[2]KM[0.5]AB[dj][jd]PB[A]PW[B];W[dd];B[jj];W[gg])"
+GAME9 = b"(;GM[1]FF[4]SZ[9]DT[2025-05-05];B[ee];W[cc];B[gc])"
+BIG = b"(;GM[1]FF[4]SZ[25];B[aa])"
+BROKEN = b"this is not sgf"
+
+
+def make_root(tmp_path: Path, behavior: dict | None = None) -> Path:
+    root = tmp_path / "repo"
+    build = root / "engine" / "fake-build"
+    build.mkdir(parents=True)
+    shutil.copy(FAKE_ENGINE, build / "katago.py")
+    (build / "behavior.json").write_text(json.dumps(behavior or {}))
+    (build / "analysis_example.cfg").write_text("")
+    (root / "engine" / "networks").mkdir()
+    (root / "engine" / "networks" / "net.bin.gz").write_bytes(b"")
+    write_pointer(root, "fake-build", "net-one")
+    games = root / "games"
+    (games / "club").mkdir(parents=True)
+    (games / "game19.sgf").write_bytes(GAME19)
+    (games / "club" / "handicap13.SGF").write_bytes(GAME13_HANDICAP)
+    (games / "nine.sgf").write_bytes(GAME9)
+    (games / "big.sgf").write_bytes(BIG)
+    (games / "broken.sgf").write_bytes(BROKEN)
+    (games / "notes.txt").write_text("not a record")
+    (root / "outside.sgf").write_bytes(GAME9)  # beside games/, never to be served
+    return root
+
+
+def write_pointer(root: Path, build: str, network: str) -> None:
+    ptr = {
+        "build": build,
+        "network": network,
+        "katago": f"engine/{build}/katago.exe",
+        "model": "engine/networks/net.bin.gz",
+        "analysis_config": f"engine/{build}/analysis_example.cfg",
+        "overrides": "",
+    }
+    (root / "engine" / "current").write_text(json.dumps(ptr))
+
+
+@pytest.fixture
+def root(tmp_path):
+    return make_root(tmp_path)
+
+
+def client_for(root: Path):
+    app = server.create_app(root, warm=False)
+    token = json.loads((root / "local.json").read_text())["token"]
+    c = TestClient(app)
+    c.headers["Authorization"] = f"Bearer {token}"
+    return app, c
+
+
+@pytest.fixture
+def api(root):
+    app, c = client_for(root)
+    with c:
+        yield app, c
+
+
+def wait_review(c, gid, visits=None, limit=30.0):
+    params = {"id": gid} | ({"visits": visits} if visits else {})
+    end = time.monotonic() + limit
+    while True:
+        r = c.get("/api/review", params=params)
+        body = r.json()
+        if body.get("status") != "running" or time.monotonic() > end:
+            return r
+        time.sleep(0.05)
+
+
+# -- token ---------------------------------------------------------------------------------
+def test_token_made_on_first_start_and_kept(root):
+    server.create_app(root, warm=False)
+    first = json.loads((root / "local.json").read_text())
+    assert len(first["token"]) >= 30 and first["visits"] == server.DEFAULT_VISITS
+    server.create_app(root, warm=False)
+    assert json.loads((root / "local.json").read_text())["token"] == first["token"]
+
+
+def test_every_api_request_needs_the_token(api):
+    _, c = api
+    assert c.get("/api/games").status_code == 200
+    for headers in ({"Authorization": ""}, {"Authorization": "Bearer wrong"}):
+        assert c.get("/api/games", headers=headers).status_code == 401
+        assert c.get("/api/review", params={"id": "nine.sgf"}, headers=headers).status_code == 401
+    token = c.headers.pop("Authorization")[7:]
+    assert c.get("/api/game", params={"id": "nine.sgf"}).status_code == 401
+    assert c.get("/api/games", headers={"X-Token": token}).status_code == 200
+
+
+# -- records -------------------------------------------------------------------------------
+def test_list_reads_records_and_skips_broken_ones_with_a_reason(api):
+    _, c = api
+    body = c.get("/api/games").json()
+    by_id = {g["id"]: g for g in body["games"]}
+    assert set(by_id) == {"game19.sgf", "club/handicap13.SGF", "nine.sgf"}
+    g = by_id["game19.sgf"]
+    assert (g["size"], g["komi"], g["rules"], g["moves"]) == (19, 6.5, "chinese", 6)
+    assert (g["black"], g["result"], g["date"]) == ("Black Player", "B+R", "2026-01-02")
+    assert g["bytes"] == len(GAME19)
+    assert by_id["nine.sgf"]["komi"] == 6.5  # no KM: the Japanese default
+    skipped = {s["id"]: s["reason"] for s in body["skipped"]}
+    assert "board size 25" in skipped["big.sgf"]
+    assert "not a readable SGF" in skipped["broken.sgf"]
+
+
+def test_handicap_game_has_its_stones_and_white_first(api):
+    _, c = api
+    g = c.get("/api/game", params={"id": "club/handicap13.SGF"}).json()
+    assert g["handicap"] == 2 and g["setup"] == {"B": ["D4", "K10"], "W": []}
+    assert g["first_player"] == "W"
+    assert g["move_list"] == [["W", "D10"], ["B", "K4"], ["W", "G7"]]
+
+
+def test_pass_is_a_move(api):
+    _, c = api
+    g = c.get("/api/game", params={"id": "game19.sgf"}).json()
+    assert g["move_list"][4] == ["B", "pass"]
+
+
+@pytest.mark.parametrize(
+    "gid", ["../outside.sgf", "club/../../outside.sgf", "/etc/passwd", "C:/x.sgf", "notes.txt", ""]
+)
+def test_nothing_outside_games_is_read(api, gid):
+    _, c = api
+    assert c.get("/api/game", params={"id": gid}).status_code in (404, 422)
+    assert c.get("/api/review", params={"id": gid}).status_code in (404, 422)
+
+
+def test_initials_only_for_logs():
+    assert records.initials("Some Long Name") == "S.L.N."
+    assert records.initials("") == "?"
+
+
+# -- review --------------------------------------------------------------------------------
+def test_whole_game_review_then_cached(api, root):
+    app, c = api
+    r = wait_review(c, "game19.sgf", visits=7)
+    body = r.json()
+    assert r.status_code == 200 and body["status"] == "done", body
+    turns = body["turns"]
+    assert [t["turn"] for t in turns] == list(range(7))
+    assert turns[0]["move"] is None
+    # the fake's lead falls 0.5 a turn: each Black move loses 0.5, each White move gains
+    assert turns[1]["move"] == ["B", "Q16"] and turns[1]["pointsLost"] == 0.5
+    assert turns[2]["pointsLost"] == 0.0
+    assert turns[3]["best"][0]["move"] == "C3" and turns[3]["best"][0]["pv"] == ["C3", "D4", "E5"]
+    assert turns[3]["visits"] == 7
+    assert body["mistakes"][0] == {"turn": 1, "move": ["B", "Q16"], "pointsLost": 0.5}
+    files = list((root / "cache" / "review").glob("*.json"))
+    assert len(files) == 1 and "-v7.json" in files[0].name
+    started = app.state.engine.starts
+    files[0].write_text(json.dumps({**json.loads(files[0].read_text()), "marker": 1}))
+    again = c.get("/api/review", params={"id": "game19.sgf", "visits": 7}).json()
+    assert again["status"] == "done" and again["marker"] == 1
+    assert app.state.engine.starts == started
+
+
+def test_handicap_review_sends_stones_and_first_player(api):
+    _, c = api
+    body = wait_review(c, "club/handicap13.SGF").json()
+    assert body["status"] == "done" and body["total"] == 4
+
+
+def test_review_survives_an_engine_crash(tmp_path):
+    root = make_root(tmp_path, {"crash_after": 3})
+    app, c = client_for(root)
+    with c:
+        body = wait_review(c, "game19.sgf").json()
+        assert body["status"] == "done", body
+        assert len(body["turns"]) == 7
+        assert app.state.engine.starts == 2
+
+
+def test_engine_restarts_after_an_update_and_cache_follows_the_version(api, root):
+    app, c = api
+    assert wait_review(c, "nine.sgf").json()["engine"] == "fake-build+net-one"
+    write_pointer(root, "fake-build", "net-two")
+    body = wait_review(c, "nine.sgf").json()
+    assert body["status"] == "done" and body["engine"] == "fake-build+net-two"
+    assert app.state.engine.starts == 2
+    assert len(list((root / "cache" / "review").glob("*.json"))) == 2
+
+
+def test_missing_engine_is_reported_not_crashed(api, root):
+    _, c = api
+    (root / "engine" / "current").unlink()
+    r = c.get("/api/review", params={"id": "nine.sgf"})
+    assert r.status_code == 503 and "no engine" in r.json()["error"]
+
+
+# -- try a move ----------------------------------------------------------------------------
+def test_try_a_move_gives_its_verdict(api):
+    _, c = api
+    r = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 2,
+                                      "moves": [{"color": "B", "point": "E3"}]})  # fmt: skip
+    body = r.json()
+    assert r.status_code == 200, body
+    assert body["turn"] == 3 and body["move"] == ["B", "E3"] and body["pointsLost"] == 0.5
+    assert body["moves"] == [["B", "E5"], ["W", "C7"], ["B", "E3"]]
+    assert body["before"]["turn"] == 2
+
+
+def test_position_alone_and_bad_tries(api):
+    _, c = api
+    plain = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 1}).json()
+    assert plain["turn"] == 1 and "pointsLost" not in plain
+    occupied = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 1,
+                                            "moves": [{"color": "W", "point": "E5"}]})  # fmt: skip
+    assert occupied.status_code == 400 and "Illegal" in occupied.json()["detail"]
+    off = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 0,
+                                       "moves": [{"color": "B", "point": "Q16"}]})  # fmt: skip
+    assert off.status_code == 422
+    late = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 9})
+    assert late.status_code == 422

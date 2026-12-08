@@ -1,4 +1,4 @@
-"""A fake KataGo for the updater tests. It reads behavior.json beside it:
+"""A fake KataGo for the updater and server tests. It reads behavior.json beside it:
 {"vps": 900, "vps_by_model": {"<part of model name>": 300}, "bench_exit": 0,
  "winrate": 0.48, "move": "R14"}"""
 
@@ -28,8 +28,45 @@ if args[0] == "benchmark":
     sys.exit(0)
 
 if args[0] == "analysis":
+    # Server tests: answers every turn of analyzeTurns, scores that drift with the turn, a
+    # refusal for a stone on an occupied point, and an optional crash once after N answers
+    # ("crash_after"; the marker file "crashed" beside this script makes it happen only once).
+    crash_after = cfg.get("crash_after")
+    marker = Path(__file__).with_name("crashed")
+    sent = 0
     for line in sys.stdin:
         q = json.loads(line)
+        if "boardXSize" in q and "analyzeTurns" in q:
+            moves = q.get("moves", [])
+            seen = [p for _, p in q.get("initialStones", [])]
+            bad = None
+            for _, p in moves:
+                if p != "pass" and p in seen:
+                    bad = p
+                seen.append(p)
+            if bad:
+                print(json.dumps({"id": q["id"], "error": f"Illegal move {bad}"}), flush=True)
+                continue
+            for t in q["analyzeTurns"]:
+                if crash_after is not None and sent >= crash_after and not marker.exists():
+                    marker.write_text("1")
+                    sys.exit(1)
+                lead = cfg.get("lead", 1.0) - 0.5 * t
+                ans = {
+                    "id": q["id"],
+                    "turnNumber": t,
+                    "isDuringSearch": False,
+                    "rootInfo": {"winrate": 0.5, "scoreLead": lead, "visits": q["maxVisits"]},
+                    "moveInfos": [
+                        {"move": "D4", "order": 1, "winrate": 0.4, "scoreLead": lead - 1,
+                         "visits": 3, "pv": ["D4", "Q16"]},
+                        {"move": "C3", "order": 0, "winrate": 0.5, "scoreLead": lead,
+                         "visits": 9, "pv": ["C3", "D4", "E5"]},
+                    ],
+                }
+                print(json.dumps(ans), flush=True)
+                sent += 1
+            continue
         print(
             json.dumps(
                 {
@@ -37,7 +74,8 @@ if args[0] == "analysis":
                     "rootInfo": {"winrate": cfg.get("winrate", 0.48), "scoreLead": 0.3},
                     "moveInfos": [{"move": cfg.get("move", "R14"), "order": 0}],
                 }
-            )
+            ),
+            flush=True,
         )
     sys.exit(0)
 

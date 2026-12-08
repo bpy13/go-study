@@ -9,6 +9,7 @@ runs/
 out/
 cache/
 logs/
+analysis_logs/
 __pycache__/
 *.pyc
 .venv/

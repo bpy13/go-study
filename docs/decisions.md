@@ -49,7 +49,7 @@ rather than deleting them). Nothing the owner didn't say is recorded as his deci
 
 ## Behaviour and rules
 - Analysis strength on the phone page (visits per move) is a setting in `local.json` with a
-  default measured in Task 4 (Claude's default).
+  default measured in Task 4: 160 visits, about a minute for a 250-move game (Claude's default).
 
 ## UI
 - English interface (Claude's guess; not asked).

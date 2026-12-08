@@ -88,7 +88,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
 
 ## Milestone 2: Phone review page
 
-- [ ] **Task 4: analysis server** (opus) (slot 1 only) needs: Task 2 <!-- task id=4 slot=1 needs=2 model=opus -->
+- [x] **Task 4: analysis server** (opus) (slot 1 only) needs: Task 2 <!-- task id=4 slot=1 needs=2 model=opus -->
   - What: `gostudy.server` (FastAPI) and `tools\serve.ps1` (start detached, `-Stop`). One
     long-lived KataGo analysis-engine process from `engine/current`; it restarts by itself after
     an engine update or a crash. Endpoints: list the records under `games/` (name, date, players
@@ -105,6 +105,12 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     the tests (never the owner's).
   - Done when: tests pass, a real record (or a public sample if `games/` is empty) is reviewed
     end to end through the API, and the speed table is written.
+  - Result (2026-12-08): `gostudy.records`, `gostudy.engine`, `gostudy.review`, `gostudy.server`,
+    `tools\serve.ps1`; 19 server tests on a fake engine. A 250-move self-play sample (games/ was
+    empty) was reviewed end to end through the API in 51.8 s at the default 160 visits (16
+    analysis threads x 2); cached answer 0.05 s; try-a-move 2-5 s. The column beside a gpu queue
+    job was not measured: the queue held the load job (hk-games hold); Orchestrator's call, left
+    in `docs/open-items.md`. Numbers: `docs/study-results/review-speed.md`.
 
 - [ ] **Task 5: the phone board page** (opus) (slot 1 only) needs: Task 4 <!-- task id=5 slot=1 needs=4 model=opus -->
   - What: plain HTML/CSS/JS served by the server, phone width first (read the ui-design skill):
