@@ -61,3 +61,4 @@ rather than deleting them). Nothing the owner didn't say is recorded as his deci
 - Name `go-study` (Claude's default, offered to the owner with the questions).
 - 2026-12-08 (the owner), Task 3 checkpoint: "katrain works". Game records: "I'll copy later".
 - 2026-12-08 (the owner): "there should never be any personal info from public repo". His first name comes out of every file and the scan fails on it from now on (Task 3b).
+- 2026-12-08 (the owner): the history is rewritten so no old commit holds his first name. Asked "Rewrite go-study's history to remove your first name from the 4 old commits?": "Yes, rewrite". Task 3c.
