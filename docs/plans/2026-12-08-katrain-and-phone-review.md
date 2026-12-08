@@ -40,7 +40,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
   - Done when: `python -m pytest -q` and `ruff check .` pass locally and in CI, and a planted
     address in a scratch file makes the scan fail (show it, then remove it).
 
-- [ ] **Task 1b: the personal-detail scan fails on GitHub because the build machine's user is called "runner"** (sonnet) <!-- task id=1b model=sonnet -->
+- [x] **Task 1b: the personal-detail scan fails on GitHub because the build machine's user is called "runner"** (sonnet) <!-- task id=1b model=sonnet -->
   - Why: every CI run since Task 1 fails (`tests/test_no_personal.py`: "docs/known-issues.md:3: Windows user name: runner"). The scan reads the current machine's user name and searches for it as a word; on GitHub Actions that name is the common word "runner". the owner, 2026-12-08: "Also CI for go-study is failing".
   - What: make the user-name check mean what it should: the name of the PC user must not appear. Keep the check for any `Users\<name>` or `/Users/<name>` or `/home/<name>` path whatever the name. Search for the current user's name as a bare word only when it is not a generic account name (`runner`, `root`, `user`, `admin`, `administrator`, `ubuntu`, `codespace`, `vscode`) and has at least 4 letters; say so in the scan's docstring. Add tests: a planted `Users\<name>` path fails under any user name; the word "runner" in a document passes when the user is `runner`; a planted bare real-looking user name fails. Do not weaken any other rule and do not reword documents to dodge the scan.
   - Done when: pytest and ruff pass locally and the CI run on the pushed commit is green (wait for it and say its run id).

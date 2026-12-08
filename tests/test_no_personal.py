@@ -11,6 +11,7 @@ ALLOWLIST = Path(__file__).with_name("personal_allowlist.txt")
 
 PATTERNS = {
     "Windows user path": re.compile(r"(?i)[\\/]Users[\\/]+(?!<|%|\.\.\.|\{|\$|Public\b|Default\b)[\w.-]+"),
+    "home path": re.compile(r"(?i)/home/(?!<|%|\.\.\.|\{|\$)[\w.-]+"),
     "email address": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"),
     "private link": re.compile(r"(?i)[\w.-]*\.ts\.net\b|\b[\w-]+\.local(?![\w.])|[.]internal\b"),
     "LAN address": re.compile(
@@ -41,9 +42,19 @@ def load_allowlist() -> list[tuple[str, re.Pattern]]:
     return entries
 
 
+GENERIC_ACCOUNTS = {"runner", "root", "user", "admin", "administrator", "ubuntu", "codespace", "vscode"}
+
+
 def user_names() -> set[str]:
+    """Names of the current PC user to search for as bare words.
+
+    A generic account name (runner, root, user, admin, administrator, ubuntu, codespace, vscode;
+    e.g. "runner" on GitHub Actions) or a name under 4 letters is skipped: it is a common word,
+    not a personal detail. Paths such as Users/<name> or /home/<name> are caught by their own
+    patterns whatever the name.
+    """
     names = {getpass.getuser(), os.environ.get("USERNAME", ""), Path.home().name}
-    return {n for n in names if len(n) >= 3}
+    return {n for n in names if len(n) >= 4 and n.lower() not in GENERIC_ACCOUNTS}
 
 
 def scan_text(path: str, text: str, allow: list[tuple[str, re.Pattern]]) -> list[str]:
@@ -98,3 +109,25 @@ def test_scan_catches_planted_values():
                 "key=" + "a1b2c3d4" * 4):
         assert scan_text("x.txt", bad, allow), bad
     assert not scan_text("x.txt", r"%USERPROFILE%\games and C:\Users\<name>", allow)
+
+
+def test_user_path_fails_under_any_user_name():
+    for name in ("runner", "someone"):
+        assert scan_text("x.txt", "C:\\" + "Users" + "\\" + name + "\\x", [])
+        assert scan_text("x.txt", "/" + "home/" + name + "/x", [])
+        assert scan_text("x.txt", "/" + "Users/" + name, [])
+
+
+def test_generic_user_name_word_passes(monkeypatch):
+    monkeypatch.setattr(getpass, "getuser", lambda: "runner")
+    monkeypatch.setenv("USERNAME", "runner")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/x/runner")))
+    assert user_names() == set()
+    assert not scan_text("x.txt", "the runner starts the job", [])
+
+
+def test_bare_real_user_name_fails(monkeypatch):
+    monkeypatch.setattr(getpass, "getuser", lambda: "alexander")
+    monkeypatch.setenv("USERNAME", "alexander")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/x/alexander")))
+    assert scan_text("x.txt", "written by alexander", [])
