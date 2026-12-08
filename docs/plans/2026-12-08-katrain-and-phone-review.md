@@ -138,7 +138,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     in `docs/board/2026-12-08-5.md`; empty `games/` shows its own message. Also fixed: KataGo from
     the windowless server opened a console window (`CREATE_NO_WINDOW`, known issue).
 
-- [ ] **Task 6: run it as a service, away-from-home steps** (sonnet) (slot 1 only) (checkpoint) needs: Task 5 <!-- task id=6 slot=1 needs=5 model=sonnet -->
+- [x] **Task 6: run it as a service, away-from-home steps** (sonnet) (slot 1 only) (checkpoint) needs: Task 5 <!-- task id=6 slot=1 needs=5 model=sonnet -->
   - What: start the server at sign-in (Task Scheduler, current user, hidden) and register it
     with the workspace's service tool if this project is given an entry (ask the orchestrator in
     the Result; do not edit the framework). Windows Firewall: say exactly what rule the home

@@ -87,3 +87,39 @@ tools\serve.ps1 -Stop    # stop it (and its engine)
   never stopping them). After a weekly engine update the server switches to the new engine by
   itself; if the engine crashes it starts it again.
 - Log: `logs\server.log` (players by initials only).
+
+### Start it at sign-in
+
+```powershell
+tools\autostart.ps1           # register "go-study-serve": starts the server at every sign-in, no window
+tools\autostart.ps1 -Run      # start it now through Task Scheduler
+tools\autostart.ps1 -Remove   # turn it off
+```
+
+It runs as the current user (not as a service), so the server starts when the owner signs in. The
+engine takes about a minute to load; the page answers as soon as the server is up.
+
+### Open it on the home Wi-Fi
+
+1. Windows Firewall must let the phone reach port 8030. The first time the server runs, Windows may
+   ask: choose **Private networks** only. Otherwise add the rule yourself, once, in an
+   administrator PowerShell (this project never changes firewall settings):
+   `New-NetFirewallRule -DisplayName "go-study review server" -Direction Inbound -Protocol TCP -LocalPort 8030 -Profile Private -Action Allow`
+2. On the PC, find its home-network address: `ipconfig`, the IPv4 line of the Wi-Fi or Ethernet
+   adapter (it looks like `192.168.x.x`).
+3. On the phone, on the same Wi-Fi, open `http://<that address>:8030/`.
+4. The page asks for the token once. It is the `token` value in `local.json` in the repository
+   folder on the PC (never commit or share that file). The phone keeps it.
+
+### Away from home (Tailscale)
+
+Tailscale gives the phone a private connection to the PC without opening anything to the internet.
+
+1. Install Tailscale on the PC and on the phone (tailscale.com/download) and sign in to the same
+   account on both.
+2. In the Tailscale app or admin page, read the PC's Tailscale name (shown in the Tailscale app) or
+   its `100.x.y.z` address.
+3. On the phone, with Tailscale on, open `http://<the PC's Tailscale name>:8030/` and enter the token.
+4. The PC must be on, signed in, and the server running (`tools\serve.ps1 -Status`). The firewall
+   rule above is for the Private profile; Tailscale traffic on Windows is also allowed by the
+   installer's own rule, so no extra rule is normally needed.
