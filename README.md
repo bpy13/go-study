@@ -132,13 +132,26 @@ It opens straight on one analysis board, like KaTrain's analysis screen:
 
 ### Away from home (Tailscale)
 
-Tailscale gives the phone a private connection to the PC without opening anything to the internet.
+Tailscale gives the phone a private connection to the PC without opening anything to the internet,
+and `tools\remote.ps1` puts the page on https (so Save .sgf can also download to the phone, and the
+page can be installed as an app). It uses `tailscale serve` (only your own Tailscale devices can
+reach it), never `funnel` (public), and only port 8443: other Tailscale settings stay as they are.
 
-1. Install Tailscale on the PC and on the phone (tailscale.com/download) and sign in to the same
-   account on both.
-2. In the Tailscale app or admin page, read the PC's Tailscale name (shown in the Tailscale app) or
-   its `100.x.y.z` address.
-3. On the phone, with Tailscale on, open `http://<the PC's Tailscale name>:8030/` and enter the token.
-4. The PC must be on, signed in, and the server running (`tools\serve.ps1 -Status`). The firewall
-   rule above is for the Private profile; Tailscale traffic on Windows is also allowed by the
-   installer's own rule, so no extra rule is normally needed.
+1. The review server must run on the PC (`tools\serve.ps1 -Status`; start it with `tools\serve.ps1`).
+2. Tailscale installed and signed in on the PC (tailscale.com/download). In a PowerShell window in
+   the repository folder run `tools\remote.ps1`. It prints
+   `phone page over Tailscale: on. On the phone, with Tailscale on, open https://<PC name>.<tailnet>.ts.net:8443/`.
+   If Tailscale asks you to enable HTTPS certificates, open the link it prints, enable them, and
+   run it again.
+3. On the phone: install the Tailscale app, sign in to the same account, and switch it on. The PC
+   shows in its device list.
+4. On the phone, on mobile data, open the address from step 2. The board shows; the first time on
+   this address the page asks for the token again (the `token` value in `local.json`).
+
+`tools\remote.ps1 -Status` prints the address; `tools\remote.ps1 -Off` turns it off (Tailscale
+keeps it on across restarts until then). The PC must be on and awake, signed in, with the server
+running: a sleeping PC does not answer, and nothing here wakes it.
+
+The server answers only requests addressed to this PC: its own name, a home-network, loopback or
+Tailscale address or name. Another name (for example a router's DNS name) can be added to
+`local.json` as `"allowed_hosts": ["<name>"]`.

@@ -28,3 +28,7 @@
 - The `tests/test_server.py` review tests with a 10-second limit (`test_review_survives_an_engine_crash`, `..._during_an_update_...` and two more) fail when the PC is busy and pass on a rerun (2026-12-09: 4 failed in one full run, 2 passed then failed on two reruns of the same code).
 - Check that KaTrain reads a saved .sgf without opening its window: `katrain.core.game.KaTrainSGF.parse_file(path)` in the go-study env (KaTrain has no `katrain.core.sgf_parser`; it uses `pysgf`).
 - On 2026-12-08 (PC busy: a game and other workers running) `tests/test_update.py` took 25 minutes (one test about 10) and the whole suite overran a 10-minute tool limit: run it on its own in the background (`pytest -v --durations=5 tests/test_update.py`) and the other files inline.
+- The server refuses (421) a request whose Host is not this PC (`server.host_allowed`), so Starlette's `TestClient` default host `testserver` is refused: give it `base_url="http://127.0.0.1"`.
+- This PC's Tailscale serve config also holds another project's public Funnel on port 443. The phone page uses port 8443 only (`tools\remote.ps1`, tailnet-only `serve`): never run `tailscale serve reset` or touch port 443. Turning the route on is the owner's step, not a worker's (orchestrator, 2026-12-09).
+- The phone keeps the token per address (localStorage), so the page asks for it again the first time it is opened at a new address (the Tailscale https one).
+- `tests/personal_allowlist.txt` splits each line on `|`, so an entry's regex cannot use `|` alternation: write one line per allowed text.

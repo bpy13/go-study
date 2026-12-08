@@ -4,6 +4,10 @@
 
 Every /api request needs the access token from local.json (generated on first start), sent as
 "Authorization: Bearer <token>" or "X-Token: <token>". Game records are read from games/ only.
+Only requests addressed to this PC are answered (host_allowed): its own name, a loopback,
+home-network or Tailscale address, a Tailscale name (as `tailscale serve` passes it on) or a name
+listed in local.json "allowed_hosts". Others get 421, so a web page elsewhere cannot reach the
+server through DNS rebinding.
 Logs (logs/server.log) name players by initials only and never hold a record's file name.
 """
 
@@ -11,12 +15,14 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import ipaddress
 import json
 import logging
 import logging.handlers
 import mimetypes
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -73,6 +79,47 @@ def load_settings(root: Path) -> dict:
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         tmp.replace(path)
     return data
+
+
+# Tailscale gives each device a 100.64.0.0/10 address (not "private" to Python) and an IPv6 one
+# in fd7a:115c:a1e0::/48; its names end in .ts.net (MagicDNS and `tailscale serve`'s https name).
+TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+TAILSCALE_SUFFIX = ".ts.net"
+
+
+def _host_name(header: str) -> str:
+    """The Host header without its port, lower case, no trailing dot ("" when malformed)."""
+    header = header.strip().lower()
+    if header.startswith("["):  # [IPv6]:port
+        end = header.find("]")
+        return header[1:end] if end > 0 else ""
+    name = header.rsplit(":", 1)[0] if header.count(":") == 1 else header
+    return name.rstrip(".")
+
+
+def host_allowed(header: str, extra: frozenset[str] = frozenset()) -> bool:
+    """Whether a request's Host header names this PC on a network the phone page is meant for."""
+    name = _host_name(header)
+    if not name:
+        return False
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return (
+            name in extra
+            or name in ("localhost", socket.gethostname().lower())
+            or (name.endswith(TAILSCALE_SUFFIX) and len(name) > len(TAILSCALE_SUFFIX))
+        )
+    if ip.is_loopback or ip.is_link_local or any(ip in net for net in TAILSCALE_NETS):
+        return True
+    return ip.is_private and not ip.is_unspecified and not ip.is_multicast
+
+
+def _extra_hosts(settings: dict) -> frozenset[str]:
+    names = settings.get("allowed_hosts") or []
+    if not isinstance(names, list):
+        return frozenset()
+    return frozenset(_host_name(n) for n in names if isinstance(n, str) and _host_name(n))
 
 
 class Move(BaseModel):
@@ -135,10 +182,16 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         if not hmac.compare_digest(given.encode(), token):
             raise HTTPException(401, "wrong or missing access token")
 
+    extra_hosts = _extra_hosts(settings)
+
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         t0 = time.monotonic()
-        response = await call_next(request)
+        if not host_allowed(request.headers.get("host", ""), extra_hosts):
+            log.warning("%s refused: not addressed to this PC", request.method)
+            response = JSONResponse({"detail": "unknown host name for this server"}, 421)
+        else:
+            response = await call_next(request)
         for name, value in PAGE_HEADERS.items():
             response.headers.setdefault(name, value)
         route = request.scope.get("route")

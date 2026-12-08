@@ -64,7 +64,7 @@ def root(tmp_path):
 def client_for(root: Path):
     app = server.create_app(root, warm=False)
     token = json.loads((root / "local.json").read_text())["token"]
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     c.headers["Authorization"] = f"Bearer {token}"
     return app, c
 

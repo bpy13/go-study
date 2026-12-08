@@ -1,3 +1,10 @@
 # Allow-list for tests/test_no_personal.py. One entry per line:
 #   <tracked path> | <regex that the offending text must match> | <reason>
 # Lines starting with # are ignored. Keep this list small.
+README.md | ^\.ts\.net$ | the Tailscale name suffix in a placeholder address (Task 10)
+src/gostudy/server.py | ^\.ts\.net$ | the Tailscale name suffix the Host check allows (Task 10)
+tests/test_server_hosts.py | ^pc\.example\.ts\.net$ | a made-up Tailscale name for the Host check tests
+tests/test_server_hosts.py | ^\.ts\.net$ | the Tailscale name suffix in the Host check tests
+tests/test_server_hosts.py | ^192\.168\.0\.2$ | a made-up home-network address for the Host check tests
+tests/test_server_hosts.py | ^10\.1\.2\.3$ | a made-up home-network address for the Host check tests
+tests/test_server_hosts.py | ^172\.16\.0\.9$ | a made-up home-network address for the Host check tests
