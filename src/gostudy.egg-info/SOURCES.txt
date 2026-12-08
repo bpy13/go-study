@@ -1,9 +1,0 @@
-README.md
-pyproject.toml
-src/gostudy/__init__.py
-src/gostudy.egg-info/PKG-INFO
-src/gostudy.egg-info/SOURCES.txt
-src/gostudy.egg-info/dependency_links.txt
-src/gostudy.egg-info/requires.txt
-src/gostudy.egg-info/top_level.txt
-tests/test_no_personal.py
