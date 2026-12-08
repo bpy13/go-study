@@ -266,3 +266,62 @@ def test_empty_games_folder_lists_nothing(tmp_path):
     with c:
         assert c.get("/api/games").json() == {"games": [], "skipped": []}
         assert c.get("/").status_code == 200
+
+
+# -- adding a record from the phone ----------------------------------------------------------
+NEW_GAME = b"(;GM[1]FF[4]SZ[19]KM[6.5]DT[2026-03-04];B[dd];W[pp];B[dp])"
+
+
+def test_upload_good_file_is_saved_and_listed(api, root):
+    _, c = api
+    r = c.post("/api/games", params={"name": "My game (1).sgf"}, content=NEW_GAME)
+    assert r.status_code == 200 and r.json()["already"] is False
+    gid = r.json()["id"]
+    assert (root / "games" / gid).read_bytes() == NEW_GAME
+    assert gid in [g["id"] for g in c.get("/api/games").json()["games"]]
+
+
+def test_upload_same_content_is_not_saved_twice_and_same_name_is_not_overwritten(api, root):
+    _, c = api
+    first = c.post("/api/games", params={"name": "x.sgf"}, content=NEW_GAME).json()
+    again = c.post("/api/games", params={"name": "y.sgf"}, content=NEW_GAME).json()
+    assert again == {"id": first["id"], "already": True}
+    other = NEW_GAME.replace(b"dp", b"pd")
+    second = c.post("/api/games", params={"name": "x.sgf"}, content=other).json()
+    assert second["id"] != first["id"]
+    assert (root / "games" / first["id"]).read_bytes() == NEW_GAME
+
+
+def test_upload_bad_file_is_refused_and_nothing_is_saved(api, root):
+    _, c = api
+    before = sorted(p.name for p in (root / "games").iterdir())
+    for body in (BROKEN, b"", b"(;GM[1]SZ[19])"):
+        assert c.post("/api/games", params={"name": "a.sgf"}, content=body).status_code == 422
+    assert sorted(p.name for p in (root / "games").iterdir()) == before
+
+
+def test_upload_too_large_is_refused(api, root):
+    _, c = api
+    big = b"(;GM[1]SZ[19]C[" + b"x" * records.MAX_BYTES + b"];B[dd])"
+    assert c.post("/api/games", params={"name": "big.sgf"}, content=big).status_code == 413
+
+
+def test_upload_needs_the_token(api, root):
+    _, c = api
+    before = sorted(p.name for p in (root / "games").iterdir())
+    for headers in ({"Authorization": ""}, {"Authorization": "Bearer wrong"}):
+        r = c.post("/api/games", params={"name": "a.sgf"}, content=NEW_GAME, headers=headers)
+        assert r.status_code == 401
+    assert sorted(p.name for p in (root / "games").iterdir()) == before
+
+
+@pytest.mark.parametrize(
+    "name", ["../../evil.sgf", "..\\..\\evil", "C:\\x\\a.sgf", "", "a\x00b.sgf", "/etc/p.sgf"]
+)
+def test_upload_name_cannot_leave_the_games_folder(api, root, name):
+    _, c = api
+    r = c.post("/api/games", params={"name": name}, content=NEW_GAME)
+    assert r.status_code == 200
+    saved = (root / "games" / r.json()["id"]).resolve()
+    assert saved.parent == (root / "games").resolve() and saved.suffix == ".sgf"
+    assert not (root / "evil.sgf").exists()

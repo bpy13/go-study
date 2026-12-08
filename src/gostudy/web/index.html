@@ -50,6 +50,18 @@
         <summary></summary>
         <ul id="skipped-list" class="muted small"></ul>
       </details>
+      <details id="add" class="card">
+        <summary>Add a game</summary>
+        <form id="add-form" class="stack" novalidate>
+          <label for="add-file">SGF file from this phone</label>
+          <input id="add-file" name="file" type="file" accept=".sgf,application/x-go-sgf,text/plain">
+          <label for="add-text">or paste the SGF text</label>
+          <textarea id="add-text" name="text" rows="4" autocapitalize="none" spellcheck="false"
+            placeholder="(;GM[1]SZ[19];B[pd];W[dp]...)"></textarea>
+          <p id="add-status" class="muted" role="status" aria-live="polite"></p>
+          <button class="primary" type="submit">Save the game</button>
+        </form>
+      </details>
       <p class="muted small"><button id="forget-token" class="link" type="button">Use a different token</button></p>
     </div>
   </main>
