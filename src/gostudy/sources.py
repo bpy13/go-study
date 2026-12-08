@@ -1,6 +1,7 @@
 """The only download sources the updater may use (decision D6), and what it reads from them.
 
-KataGo releases come from github.com/lightvector/KataGo, networks from katagotraining.org.
+KataGo releases come from github.com/lightvector/KataGo, networks from katagotraining.org,
+the KaTrain release number from PyPI (pip downloads the package itself).
 Every request is HTTPS to an allowed host and path; redirects may only lead to GitHub's own
 release-asset hosts. Nothing else is ever fetched.
 """
@@ -25,6 +26,7 @@ ALLOWED = (
     ("github.com", "/lightvector/KataGo/releases/download/"),
     ("katagotraining.org", "/api/networks/"),
     ("media.katagotraining.org", "/uploaded/networks/"),
+    ("pypi.org", "/pypi/katrain/"),  # the KaTrain release number; pip fetches the package
 )
 # GitHub serves release files from these hosts after a redirect from github.com.
 REDIRECT_HOSTS = {

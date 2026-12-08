@@ -30,7 +30,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from gostudy import katago, sources
+from gostudy import katago, katrain, sources
 from gostudy.sources import BACKENDS, Build, Network
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -401,6 +401,27 @@ def _setup_logging(p: Paths) -> None:
     log.propagate = False
 
 
+def report_failure(p: Paths, why: str) -> None:
+    """Leave a note in logs/update-failed.txt and, when the workspace's orchestrator keeps an
+    events folder for this user (~/.orchestrator/events), raise an event there too."""
+    stamp = datetime.now()
+    line = f"{stamp.isoformat(timespec='seconds')} go-study update failed: {why}"
+    try:
+        with open(p.log.with_name("update-failed.txt"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        log.warning("could not write update-failed.txt: %s", e)
+    events = Path(os.environ.get("ORCHESTRATOR_EVENTS", Path.home() / ".orchestrator" / "events"))
+    if events.is_dir():
+        try:
+            (events / f"{stamp:%Y%m%d-%H%M%S}-go-study-update.evt").write_text(
+                f"go-study: the weekly update failed and the working version was kept: {why[:300]}\n",
+                encoding="utf-8",
+            )
+        except OSError as e:
+            log.warning("could not raise the event: %s", e)
+
+
 def _take_lock(p: Paths) -> bool:
     p.engine.mkdir(parents=True, exist_ok=True)
     try:
@@ -436,10 +457,29 @@ def run(root: Path, http=None, mode: str = "auto") -> int:
             log.info("chosen: %s with %s", choice["chosen"]["build"], choice["chosen"]["network"])
             return 0
         log.info("checking for a newer release or network")
-        check_for_update(p, http)
+        errors = []
+        try:
+            check_for_update(p, http)
+        except Exception as e:  # noqa: BLE001 - KaTrain is still checked below
+            log.error("engine update failed, nothing changed: %s: %s", type(e).__name__, e)
+            errors.append(f"engine: {e}")
+            try:
+                prune(p)  # drop failed downloads; current and previous are kept
+            except OSError as pe:
+                log.warning("clean-up after failure: %s", pe)
+        try:
+            katrain.apply_settings(p.root)
+            katrain.upgrade(p.root, http)
+        except Exception as e:  # noqa: BLE001
+            log.error("KaTrain update failed, working version kept: %s: %s", type(e).__name__, e)
+            errors.append(f"KaTrain: {e}")
+        if errors:
+            report_failure(p, "; ".join(errors))
+            return 1
         return 0
     except Exception as e:  # noqa: BLE001 - any failure must leave current as it was
         log.error("update failed, nothing changed: %s: %s", type(e).__name__, e)
+        report_failure(p, f"{type(e).__name__}: {e}")
         try:
             prune(p)  # drop failed downloads; current and previous are kept
         except OSError as pe:

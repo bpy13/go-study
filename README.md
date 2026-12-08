@@ -28,3 +28,34 @@ logged to `logs\update.log`; the measured numbers are in `engine\choice.json` an
 `docs/study-results/engine-benchmark.md`.
 
 Game records, local settings and downloaded engines are never part of this repository.
+
+## KaTrain
+
+```powershell
+pip install -e .[dev]        # installs KaTrain (the `katrain` package) into the go-study env
+tools\katrain.ps1            # start KaTrain on the engine in engine\current
+tools\katrain.ps1 -Shortcut  # add "KaTrain (go-study)" to the Start menu (a window-less launcher)
+```
+
+Each start writes KaTrain's own settings (`%USERPROFILE%\.katrain\config.json`) from
+`engine\current`: the engine command, network and analysis config, and `games\` as the folder
+that File > Open starts in. Put the game records you copy from the Mac into `games\` (it is
+git-ignored and never committed).
+
+### Weekly update
+
+`tools\schedule.ps1` registers the Task Scheduler entry `go-study-update` (Sundays 04:00, your
+account, no window; it runs `tools\update.ps1`). That run checks KataGo, the network and the
+`katrain` package on PyPI. A new engine or network switches only after its benchmark and
+analysis check pass; a new KaTrain is installed, started once as a smoke test (opened and closed
+for 20 seconds) and rolled back to the old version if it does not stay up. On any failure the
+working version stays, `logs\update-failed.txt` gets a line, and (if `%USERPROFILE%\.orchestrator\events`
+exists) an event file is written there.
+
+```powershell
+tools\schedule.ps1 -Run      # run the scheduled task now
+tools\schedule.ps1 -Remove   # turn the weekly run off
+tools\update.ps1 -Rollback   # engine/network back to the previous version
+```
+
+To go back to an older KaTrain by hand: `pip install katrain==<version>`, then `tools\katrain.ps1`.

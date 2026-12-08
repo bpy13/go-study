@@ -3,13 +3,14 @@
 import hashlib
 import io
 import json
+import sys
 import urllib.error
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from gostudy import katago, sources, update
+from gostudy import katago, katrain, sources, update
 
 FAKE_ENGINE = Path(__file__).with_name("fakes") / "fake_katago.py"
 GH = "https://github.com/lightvector/KataGo/releases/download"
@@ -87,6 +88,8 @@ class FakeServer:
 
     def get_json(self, url):
         self._check(url)
+        if url == "https://pypi.org/pypi/katrain/json":
+            return {"info": {"version": "1.0.0"}}
         if url == sources.RELEASES_URL:
             return json.loads(json.dumps(self.releases))
         if url == sources.NETWORKS_URL:  # two pages, as the real list is paged
@@ -337,3 +340,90 @@ def test_choose_rule():
     ]
     assert update.choose(slow)["visits_per_s"] == 200
     assert update.choose([{"passed": False}]) is None
+
+
+# ---------------------------------------------------------------- weekly run with KaTrain
+
+
+@pytest.fixture
+def home(isolated_home):
+    (isolated_home / "events").mkdir()
+    return isolated_home
+
+
+class Pypi:
+    """Wraps the fake server and adds PyPI's answer."""
+
+    def __init__(self, server, version):
+        self.server, self.version = server, version
+
+    def get_json(self, url):
+        if url == "https://pypi.org/pypi/katrain/json":
+            return {"info": {"version": self.version}}
+        return self.server.get_json(url)
+
+    def download(self, url, dest):
+        return self.server.download(url, dest)
+
+
+def test_weekly_run_upgrades_katrain_and_applies_settings(tmp_path, server, home, monkeypatch):
+    first_install(tmp_path, server)
+    calls = []
+    monkeypatch.setattr(katrain, "smoke_test", lambda *a, **k: calls.append("smoke"))
+    http = Pypi(server, "2.0.0")
+    done = []
+    assert (
+        katrain.upgrade(tmp_path, http, install=lambda *a: done.append(a), smoke=lambda: None)
+        == "upgraded"
+    )
+    assert done == [("install", "katrain==2.0.0")]
+    cfg = json.loads((home / "katrain-config.json").read_text())
+    assert cfg["engine"]["backend"] == "custom"
+    assert (
+        "analysis" in cfg["engine"]["altcommand"] and "kata1-mid-s1" in cfg["engine"]["altcommand"]
+    )
+    assert cfg["general"]["sgf_load"] == str((tmp_path / "games").resolve())
+
+
+def test_planted_failing_katrain_release_falls_back(tmp_path, server, home):
+    first_install(tmp_path, server)
+    done = []
+
+    def boom():
+        raise katrain.KaTrainError("exited with code 1")
+
+    with pytest.raises(katrain.KaTrainError, match="failed its start-up test"):
+        katrain.upgrade(
+            tmp_path, Pypi(server, "2.0.0"), install=lambda *a: done.append(a), smoke=boom
+        )
+    assert done == [("install", "katrain==2.0.0"), ("install", "katrain==1.0.0")]
+
+
+def test_katrain_up_to_date_does_nothing(tmp_path, server, home):
+    first_install(tmp_path, server)
+    done = []
+    r = katrain.upgrade(tmp_path, Pypi(server, "1.0.0"), install=lambda *a: done.append(a))
+    assert r == "up to date" and not done
+
+
+def test_failed_weekly_run_keeps_engine_and_raises_event(tmp_path, server, home, monkeypatch):
+    first_install(tmp_path, server)
+    before = state(tmp_path)
+    monkeypatch.setattr(
+        update.katrain,
+        "upgrade",
+        lambda *a, **k: (_ for _ in ()).throw(katrain.KaTrainError("planted")),
+    )
+    assert update.run(tmp_path, Pypi(server, "2.0.0")) == 1
+    assert state(tmp_path) == before
+    assert "planted" in (tmp_path / "logs" / "update-failed.txt").read_text()
+    assert len(list((home / "events").glob("*-go-study-update.evt"))) == 1
+
+
+def test_smoke_test_fails_when_katrain_exits_at_once():
+    with pytest.raises(katrain.KaTrainError, match="exited with code 3"):
+        katrain.smoke_test(cmd=[sys.executable, "-c", "import sys; sys.exit(3)"], seconds=10)
+
+
+def test_smoke_test_passes_when_it_stays_up():
+    katrain.smoke_test(cmd=[sys.executable, "-c", "import time; time.sleep(30)"], seconds=1)

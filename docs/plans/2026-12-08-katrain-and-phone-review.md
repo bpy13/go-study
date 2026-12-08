@@ -69,7 +69,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     build (CUDA or TensorRT) needs CUDA and cuDNN 9 (or TensorRT 10) installed system-wide: the
     CUDA build exits 0xC0000135 here. Numbers: `docs/study-results/engine-benchmark.md`.
 
-- [ ] **Task 3: KaTrain installed on that engine, weekly update task** (sonnet) (slot 1 only) (checkpoint) needs: Task 2 <!-- task id=3 slot=1 needs=2 model=sonnet -->
+- [x] **Task 3: KaTrain installed on that engine, weekly update task** (sonnet) (slot 1 only) (checkpoint) needs: Task 2 <!-- task id=3 slot=1 needs=2 model=sonnet -->
   - What: install KaTrain into the env (`pip install katrain`); `tools\katrain.ps1` writes
     KaTrain's own settings so its engine path, network path and default load folder (`games/`)
     come from `engine/current`, then starts it; a Start-menu or desktop shortcut for it. The
