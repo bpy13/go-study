@@ -52,7 +52,11 @@ def engine_command(build_dir: Path) -> list[str]:
 
 
 def _spawn(cmd: list[str], cwd: Path) -> subprocess.Popen:
-    flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    # CREATE_NO_WINDOW: started from the windowless server (pythonw), KataGo would otherwise
+    # get a console window of its own, and closing that window stops the engine.
+    flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(
+        subprocess, "CREATE_NO_WINDOW", 0
+    )
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,

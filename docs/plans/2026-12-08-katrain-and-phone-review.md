@@ -123,7 +123,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     job was not measured: the queue held the load job (hk-games hold); Orchestrator's call, left
     in `docs/open-items.md`. Numbers: `docs/study-results/review-speed.md`.
 
-- [ ] **Task 5: the phone board page** (opus) (slot 1 only) needs: Task 4 <!-- task id=5 slot=1 needs=4 model=opus -->
+- [x] **Task 5: the phone board page** (opus) (slot 1 only) needs: Task 4 <!-- task id=5 slot=1 needs=4 model=opus -->
   - What: plain HTML/CSS/JS served by the server, phone width first (read the ui-design skill):
     token entry once (kept on the phone), game list with search, a board that steps by tap,
     swipe and a slider, the win-chance and score graph (tap to jump), the biggest mistakes
@@ -133,6 +133,10 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
     headless browser at phone size against the real server.
   - Done when: a full game can be reviewed at 390 x 844 with screenshots of each screen in the
     board file (sample record, no personal detail), and the page works with `games/` empty.
+  - Result (2026-12-08): `src/gostudy/web/` served by `gostudy.server` at `/`; every screen checked in
+    headless Chrome at 390 x 844 against the real server with a public self-play sample, screenshots
+    in `docs/board/2026-12-08-5.md`; empty `games/` shows its own message. Also fixed: KataGo from
+    the windowless server opened a console window (`CREATE_NO_WINDOW`, known issue).
 
 - [ ] **Task 6: run it as a service, away-from-home steps** (sonnet) (slot 1 only) (checkpoint) needs: Task 5 <!-- task id=6 slot=1 needs=5 model=sonnet -->
   - What: start the server at sign-in (Task Scheduler, current user, hidden) and register it

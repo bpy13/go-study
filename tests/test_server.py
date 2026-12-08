@@ -230,3 +230,39 @@ def test_position_alone_and_bad_tries(api):
     assert off.status_code == 422
     late = c.post("/api/analyze", json={"id": "nine.sgf", "turn": 9})
     assert late.status_code == 422
+
+
+# -- the phone page ------------------------------------------------------------------------
+def test_phone_page_is_served_without_the_token_with_safe_headers(root):
+    _, c = client_for(root)
+    c.headers.pop("Authorization")
+    with c:
+        page = c.get("/")
+        assert page.status_code == 200 and "<title>Go review</title>" in page.text
+        assert "default-src 'self'" in page.headers["content-security-policy"]
+        assert page.headers["x-content-type-options"] == "nosniff"
+        for path in ("/app.js", "/app.css", "/tokens.css", "/icon.svg", "/icon-192.png",
+                     "/icon-512.png", "/apple-touch-icon.png"):
+            assert c.get(path).status_code == 200, path
+        assert c.get("/app.js").headers["content-type"].startswith("text/javascript")
+        manifest = c.get("/manifest.webmanifest")
+        assert manifest.headers["content-type"].startswith("application/manifest+json")
+        assert manifest.json()["display"] == "standalone"
+        assert c.get("/api/games").status_code == 401  # the data still needs the token
+
+
+def test_phone_page_serves_nothing_outside_its_folder(api):
+    _, c = api
+    for path in ("/local.json", "/../local.json", "/%2e%2e/local.json", "/games/nine.sgf",
+                 "/../../pyproject.toml", "/server.py"):
+        r = c.get(path)
+        assert r.status_code == 404 or "token" not in r.text, path
+
+
+def test_empty_games_folder_lists_nothing(tmp_path):
+    root = make_root(tmp_path)
+    shutil.rmtree(root / "games")
+    _, c = client_for(root)
+    with c:
+        assert c.get("/api/games").json() == {"games": [], "skipped": []}
+        assert c.get("/").status_code == 200

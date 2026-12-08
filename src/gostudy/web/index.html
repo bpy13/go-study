@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="text-scale" content="scale">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4efe6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16140f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Go review">
+  <title>Go review</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <!-- Token: asked once, then kept on the phone (localStorage). -->
+  <main id="view-token" class="view" hidden>
+    <header class="bar"><h1>Go review</h1></header>
+    <form id="token-form" class="stack card" novalidate>
+      <p>Enter the access token once. It is in <code>local.json</code> on the PC, next to
+        <code>"token"</code>. This phone keeps it.</p>
+      <label for="token-input">Access token</label>
+      <input id="token-input" name="token" type="password" autocomplete="current-password"
+        autocapitalize="none" spellcheck="false" required minlength="20"
+        aria-describedby="token-error">
+      <p id="token-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Open my games</button>
+    </form>
+  </main>
+
+  <!-- Game list with search. -->
+  <main id="view-list" class="view" hidden>
+    <header class="bar">
+      <h1>My games</h1>
+      <button id="list-reload" class="icon-button" type="button" aria-label="Reload the list">&#x21bb;</button>
+    </header>
+    <div class="stack">
+      <label class="visually-hidden" for="search">Search games</label>
+      <input id="search" name="search" type="search" placeholder="Search name, player, date"
+        autocomplete="off" enterkeyhint="search">
+      <p id="list-status" class="muted" aria-live="polite"></p>
+      <ul id="games" class="game-list"></ul>
+      <details id="skipped" hidden>
+        <summary></summary>
+        <ul id="skipped-list" class="muted small"></ul>
+      </details>
+      <p class="muted small"><button id="forget-token" class="link" type="button">Use a different token</button></p>
+    </div>
+  </main>
+
+  <!-- One game: board, graph, mistakes, best moves, try-a-move. -->
+  <main id="view-game" class="view" hidden>
+    <header class="bar">
+      <button id="back" class="icon-button" type="button" aria-label="Back to my games">&#x2039;</button>
+      <h1 id="game-title" class="truncate"></h1>
+    </header>
+
+    <section id="progress" class="progress" hidden aria-live="polite">
+      <p id="progress-text"></p>
+      <progress id="progress-bar" max="1" value="0"></progress>
+    </section>
+    <p id="review-error" class="error" role="alert" hidden></p>
+
+    <div id="try-banner" class="try-banner" hidden>
+      <p id="try-text" aria-live="polite"></p>
+      <button id="try-back" class="primary" type="button">Back to the game</button>
+    </div>
+
+    <div class="board-wrap">
+      <svg id="board" class="board" viewBox="0 0 100 100" role="img" aria-label="Go board"></svg>
+    </div>
+
+    <div class="move-line">
+      <p id="move-info" aria-live="polite"></p>
+      <p id="eval-info" class="eval"></p>
+    </div>
+
+    <div class="controls">
+      <button id="first" class="icon-button" type="button" aria-label="First move">&#xab;</button>
+      <button id="prev" class="icon-button" type="button" aria-label="Previous move">&#x2039;</button>
+      <input id="slider" type="range" min="0" max="0" value="0" aria-label="Move number">
+      <button id="next" class="icon-button" type="button" aria-label="Next move">&#x203a;</button>
+      <button id="last" class="icon-button" type="button" aria-label="Last move">&#xbb;</button>
+    </div>
+
+    <div class="tools">
+      <button id="try-toggle" class="toggle" type="button" aria-pressed="false">Try a move</button>
+      <button id="best-toggle" class="toggle" type="button" aria-pressed="true">Best moves</button>
+    </div>
+
+    <section class="panel" aria-labelledby="graph-title">
+      <h2 id="graph-title">Black's win chance and score</h2>
+      <svg id="graph" class="graph" viewBox="0 0 300 100" preserveAspectRatio="none"
+        role="img" aria-label="Win chance and score over the game; tap to jump"></svg>
+      <p class="legend small muted"><span class="key key-win"></span>Win chance (Black)
+        <span class="key key-score"></span>Score lead</p>
+    </section>
+
+    <section class="panel" aria-labelledby="best-title">
+      <h2 id="best-title">Engine's best moves here</h2>
+      <ol id="best-list" class="rows"></ol>
+    </section>
+
+    <section class="panel" aria-labelledby="mistakes-title">
+      <h2 id="mistakes-title">Biggest mistakes</h2>
+      <ol id="mistakes" class="rows"></ol>
+    </section>
+  </main>
+</body>
+</html>

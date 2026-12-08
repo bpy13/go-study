@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import logging.handlers
+import mimetypes
 import secrets
 import sys
 import threading
@@ -23,6 +24,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from gostudy import records
@@ -30,6 +32,18 @@ from gostudy.engine import Engine, EngineError
 from gostudy.review import Reviews
 
 ROOT = Path(__file__).resolve().parents[2]
+WEB = Path(__file__).resolve().parent / "web"  # the phone page (plain HTML/CSS/JS)
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")  # Windows' registry may say text/plain
+PAGE_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",  # revalidate, so a new page version shows at once
+}
 PORT = 8030
 HOST = "0.0.0.0"
 # Visits per position. Measured in Task 4 (docs/study-results/review-speed.md): a 250-move
@@ -101,6 +115,8 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     async def log_requests(request: Request, call_next):
         t0 = time.monotonic()
         response = await call_next(request)
+        for name, value in PAGE_HEADERS.items():
+            response.headers.setdefault(name, value)
         route = request.scope.get("route")
         log.info(
             "%s %s %s %.0f ms", request.method, getattr(route, "path", "?"),
@@ -158,6 +174,8 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     def status():
         return {"engine": engine.version, "visits": settings["visits"]}
 
+    # The phone page: static files, no token (they hold no data; every /api call needs it).
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app
 
 

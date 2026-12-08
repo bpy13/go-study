@@ -1,0 +1,59 @@
+/* Design tokens for the phone page. Every value in app.css comes from here. */
+:root {
+  color-scheme: light dark;
+
+  /* spacing (4px steps) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  /* type */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: clamp(1.125rem, 1rem + 1vw, 1.5rem);
+  --leading: 1.5;
+
+  /* shape */
+  --radius-sm: 0.375rem;
+  --radius: 0.75rem;
+  --border-w: 1px;
+  --target: 2.75rem; /* 44px: main buttons */
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 2px 8px rgb(0 0 0 / 0.06);
+
+  /* colours: light, dark */
+  --bg: light-dark(#f4efe6, #16140f);
+  --surface: light-dark(#fffdf8, #211e17);
+  --text: light-dark(#1f1b14, #ece6da);
+  --muted: light-dark(#5c5546, #a9a091);
+  --line: light-dark(#d8cfbd, #3a3529);
+  --accent: light-dark(#1f5f8b, #7cc0ef);
+  --accent-text: light-dark(#ffffff, #0d1d29);
+  --good: light-dark(#23703a, #74d08f);
+  --warn: light-dark(#8a5a00, #f0c060);
+  --bad: light-dark(#b02a1d, #ff8a7a);
+  --focus: light-dark(#1f5f8b, #9fd3f7);
+
+  /* the board (the same in both schemes: wood, black and white stones) */
+  --wood: #dcb46c;
+  --wood-line: #4a3517;
+  --stone-black: #141414;
+  --stone-white: #f8f6f0;
+  --stone-edge: #4a4a4a;
+  --best-1: #1d7fc4;
+  --best-n: #4a9a5b;
+  --mark-next: #c0392b;
+  --try-stone: #8e44ad;
+
+  /* graph */
+  --graph-win: var(--accent);
+  --graph-black: light-dark(rgb(31 27 20 / 0.18), rgb(236 230 218 / 0.22));
+  --graph-white: light-dark(rgb(31 27 20 / 0.08), rgb(236 230 218 / 0.08));
+  --graph-cursor: var(--bad);
+}
