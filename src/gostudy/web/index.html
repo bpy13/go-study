@@ -16,6 +16,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/app.css">
+  <script src="/sound.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -65,6 +66,11 @@
       <h2 id="menu-title">Menu</h2>
       <button class="icon-button" type="button" data-close aria-label="Close the menu">&#x2715;</button>
     </div>
+
+    <label class="switch-row card" for="sound-switch">
+      <span>Stone sound</span>
+      <input id="sound-switch" name="sound" type="checkbox" role="switch" switch>
+    </label>
 
     <form id="new-form" class="stack card" novalidate>
       <h3>New game</h3>

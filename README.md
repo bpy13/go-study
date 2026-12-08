@@ -120,7 +120,7 @@ It opens straight on one analysis board, like KaTrain's analysis screen:
   every variation, into `games/` on the PC, then says the file's name there. KaTrain opens it.
   Over plain HTTP the phone cannot download it (Android Chrome: "File can't be downloaded
   securely"), so a "Download to this device" button shows only where the browser allows it.
-- The menu (top right): a new board (19, 13 or 9, komi).
+- The menu (top right): a stone sound switch (on by default), a new board (19, 13 or 9, komi).
 - The board is kept on the phone between visits.
 
 ### Open it on the home Wi-Fi

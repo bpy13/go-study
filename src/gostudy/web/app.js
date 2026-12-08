@@ -32,6 +32,15 @@ const state = {
   engineError: "",
 };
 
+// ---------- sound ----------
+// Audio starts on the first touch (phones refuse it before); without Web Audio the page is silent.
+const sound = GoSound.createSound(localStorage, () => {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  return AC ? new AC() : null;
+});
+document.addEventListener("pointerdown", () => sound.unlock());
+document.addEventListener("keydown", () => sound.unlock());
+
 // ---------- API ----------
 class AuthError extends Error {}
 
@@ -228,6 +237,7 @@ function playAt(p) {
 
 function goTo(node) {
   if (!node) return;
+  sound.click(GoSound.soundFor(state.cur, node));
   if (node.parent) node.parent.next = node.parent.children.indexOf(node);
   state.cur = node;
   state.engineError = "";
@@ -707,6 +717,8 @@ $("new-form").addEventListener("submit", (ev) => {
 });
 
 // ---------- start ----------
+$("sound-switch").checked = sound.isEnabled();
+$("sound-switch").addEventListener("change", (e) => { sound.setEnabled(e.target.checked); sound.unlock(); });
 $("engine-switch").checked = state.engineOn;
 if (!restoreLocal()) newTree({ size: 19, komi: 6.5, rules: "japanese", setup: { B: [], W: [] }, first: "B", name: "" });
 render();
