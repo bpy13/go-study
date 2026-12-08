@@ -29,7 +29,7 @@ stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
 
 ## Milestone 1: KaTrain on a self-updating KataGo
 
-- [ ] **Task 1: project skeleton, environment and the personal-detail scan** (sonnet) (slot 1 only) <!-- task id=1 slot=1 model=sonnet -->
+- [x] **Task 1: project skeleton, environment and the personal-detail scan** (sonnet) (slot 1 only) <!-- task id=1 slot=1 model=sonnet -->
   - What: conda env `go-study` (Python 3.12) through the python-env skill; `pyproject.toml`
     (package `gostudy` in `src/`, dev extras pytest and ruff); `tests/test_no_personal.py`, which
     scans every git-tracked file and fails on: the Windows user name or a `Users\<name>` path, an
