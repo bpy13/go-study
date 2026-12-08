@@ -2,6 +2,8 @@
 
 ## Workers
 
+- slot 1: Task 8 (phone page as one analysis page), building
+
 ## Ready to build
 
 ## Waiting on the owner
