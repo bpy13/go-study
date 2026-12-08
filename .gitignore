@@ -1,0 +1,19 @@
+# personal data and local settings: never in git (this repository is public)
+games/
+local/
+local.json
+.env
+# downloaded engines, networks and logs
+engine/
+runs/
+out/
+cache/
+logs/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+.claude/settings.local.json

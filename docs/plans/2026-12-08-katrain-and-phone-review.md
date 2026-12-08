@@ -1,0 +1,124 @@
+# Plan: KaTrain on a self-updating KataGo, and a phone review page
+
+Approved by the owner, 2026-12-08 ("then still proceed to build the repo that includes the PC engine
+phone screen/app feature").
+
+## Goal
+the owner reviews his own Go games: on the PC in KaTrain, on his phone through a page served by the
+PC. The KataGo engine, its network and KaTrain keep themselves up to date.
+
+## Approach
+A small Python package `gostudy` (conda env `go-study`) with thin PowerShell entry points in
+`tools/`. Milestone 1: an updater that fetches the newest KataGo release and network, tests them
+and switches `engine/current`; KaTrain pointed at that engine; a weekly scheduled run.
+Milestone 2: a FastAPI server that drives KataGo's analysis engine (its JSON protocol over
+stdin/stdout) and a plain HTML/CSS/JS board page for the phone.
+
+## Constraints (from `docs/decisions.md`; read it whole first)
+- D1, D2, D3: personal study tool; KaTrain on the desktop; the phone page reviews his own games.
+- D4, D5: this one Windows PC; port 8030 on the home network; access token in `local.json`.
+- D6: downloads only from `github.com/lightvector/KataGo`, `github.com/sanderland/katrain`
+  (PyPI `katrain`) and `katagotraining.org`, over HTTPS; test before switching; keep the previous
+  version; a failure changes nothing.
+- D7: game records live in `games/`, git-ignored, read-only to the tools.
+- D8: the repository is public: nothing personal in any commit (rules in `CLAUDE.md`).
+- The graphics card is shared with the PC job queue; never stop a queue job. CPUs 0-3 stay free.
+- Nothing is installed system-wide except through conda/pip into the `go-study` env; if a build
+  needs a system-wide library (CUDA, cuDNN, TensorRT), do not install it: use the build that
+  runs with the NVIDIA driver alone and say what the faster build would need.
+
+## Milestone 1: KaTrain on a self-updating KataGo
+
+- [ ] **Task 1: project skeleton, environment and the personal-detail scan** (sonnet) (slot 1 only) <!-- task id=1 slot=1 model=sonnet -->
+  - What: conda env `go-study` (Python 3.12) through the python-env skill; `pyproject.toml`
+    (package `gostudy` in `src/`, dev extras pytest and ruff); `tests/test_no_personal.py`, which
+    scans every git-tracked file and fails on: the Windows user name or a `Users\<name>` path, an
+    email address, a `ts.net` name or other private link, a LAN address (10.x, 192.168.x,
+    172.16-31.x), a token-like string of 24+ hex or base64 characters outside test fixtures, and
+    any `.sgf` file. Give it a small allow-list file for false alarms, each with its reason. A
+    GitHub Actions workflow runs pytest and ruff on every push.
+  - Done when: `python -m pytest -q` and `ruff check .` pass locally and in CI, and a planted
+    address in a scratch file makes the scan fail (show it, then remove it).
+
+- [ ] **Task 2: the updater: fetch, test and switch the engine and network** (opus) (slot 1 only) needs: Task 1 <!-- task id=2 slot=1 needs=1 model=opus -->
+  - What: `gostudy.update` and `tools\update.ps1`. Read the latest KataGo release from the GitHub
+    API and pick the Windows builds; read the networks list at katagotraining.org and pick the
+    newest strongest network of each size worth trying (say which sizes and why). Download into
+    `engine/<version>/` with size and checksum checks where the source gives one. First install:
+    benchmark the candidate builds and networks on this PC (KataGo's `benchmark` command) and
+    choose per D6; write the choice and the measured numbers to `engine/choice.json` and to
+    `docs/study-results/engine-benchmark.md` (no personal detail). Later runs: only a newer
+    release or network is fetched; it must pass the benchmark and a short analysis of a fixed
+    position (a sane win chance and a legal best move) before `engine/current` (a small pointer
+    file, not a link) switches; keep exactly one previous version; `tools\update.ps1 -Rollback`
+    switches back. Everything is logged to `logs/update.log`. Tests use a fake release server
+    and a fake engine: newer passes and switches; newer fails and nothing changes; network
+    error changes nothing; rollback works.
+  - Done when: a real first install leaves a working engine under `engine/current`, the tests
+    pass, and the Result says which build and network were chosen, the benchmark numbers, how
+    much disk it uses and what a faster build would need.
+
+- [ ] **Task 3: KaTrain installed on that engine, weekly update task** (sonnet) (slot 1 only) (checkpoint) needs: Task 2 <!-- task id=3 slot=1 needs=2 model=sonnet -->
+  - What: install KaTrain into the env (`pip install katrain`); `tools\katrain.ps1` writes
+    KaTrain's own settings so its engine path, network path and default load folder (`games/`)
+    come from `engine/current`, then starts it; a Start-menu or desktop shortcut for it. The
+    updater also upgrades the `katrain` package when PyPI has a newer release, re-applies the
+    settings, and falls back to the previous version if KaTrain no longer starts (a start-up
+    smoke test that opens and closes it). Register the weekly run (Sunday 04:00) with Task
+    Scheduler for the current user, hidden window, per the framework's rule for scheduled runs;
+    on failure it writes an orchestrator event (see how other projects in this workspace raise
+    one; if this repo cannot depend on that, write `logs/update-failed.txt` and say so). README:
+    how to start KaTrain, where to put the records from the Mac, how updates work, how to roll
+    back and how to turn the weekly run off.
+  - Done when: KaTrain opens from the shortcut with the chosen engine analysing a position
+    (screenshot in the board file, no personal detail in it), a dry run of the scheduled task
+    succeeds, and a planted failing release leaves the working version in place. Checkpoint:
+    the owner opens one of his own games in KaTrain.
+
+## Milestone 2: Phone review page
+
+- [ ] **Task 4: analysis server** (opus) (slot 1 only) needs: Task 2 <!-- task id=4 slot=1 needs=2 model=opus -->
+  - What: `gostudy.server` (FastAPI) and `tools\serve.ps1` (start detached, `-Stop`). One
+    long-lived KataGo analysis-engine process from `engine/current`; it restarts by itself after
+    an engine update or a crash. Endpoints: list the records under `games/` (name, date, players
+    as initials only in logs, result, size, move count; read with `sgfmill`, handling handicap,
+    komi, rules and board sizes 9, 13 and 19, and skipping broken files with a reason); one
+    game's moves; whole-game review (per move: win chance, score lead, points lost against the
+    engine's best, the best few moves with their continuations) cached on disk under `cache/`
+    by file hash, engine version and visits; analysis of one position after a move the user
+    tries. Every request needs the token of D5 (constant-time compare; generated on first start);
+    listen on port 8030 on all interfaces; no directory outside `games/` is ever read. Measure
+    visits per move against time for a 250-move game, alone and while a gpu queue job runs, and
+    set the default so a whole-game review takes about a minute alone; write the numbers to
+    `docs/study-results/review-speed.md`. Tests use a fake engine and sample records made for
+    the tests (never the owner's).
+  - Done when: tests pass, a real record (or a public sample if `games/` is empty) is reviewed
+    end to end through the API, and the speed table is written.
+
+- [ ] **Task 5: the phone board page** (opus) (slot 1 only) needs: Task 4 <!-- task id=5 slot=1 needs=4 model=opus -->
+  - What: plain HTML/CSS/JS served by the server, phone width first (read the ui-design skill):
+    token entry once (kept on the phone), game list with search, a board that steps by tap,
+    swipe and a slider, the win-chance and score graph (tap to jump), the biggest mistakes
+    list (tap to jump), the engine's best moves drawn on the board with win chance and score,
+    try-a-move with its verdict and a way back to the game, review progress while the first
+    analysis runs. Can be added to the phone's home screen (manifest and icon). Check in a
+    headless browser at phone size against the real server.
+  - Done when: a full game can be reviewed at 390 x 844 with screenshots of each screen in the
+    board file (sample record, no personal detail), and the page works with `games/` empty.
+
+- [ ] **Task 6: run it as a service, away-from-home steps** (sonnet) (slot 1 only) (checkpoint) needs: Task 5 <!-- task id=6 slot=1 needs=5 model=sonnet -->
+  - What: start the server at sign-in (Task Scheduler, current user, hidden) and register it
+    with the workspace's service tool if this project is given an entry (ask the orchestrator in
+    the Result; do not edit the framework). Windows Firewall: say exactly what rule the home
+    network needs and let the owner add it (do not change firewall settings). README: how to open
+    the page on home Wi-Fi, where the token is, and the owner's own steps to use it away from home
+    with Tailscale (install on the PC and the phone, sign in, open the PC's Tailscale name with
+    port 8030), written without any real name or address.
+  - Done when: after a sign-out and sign-in the page answers on the PC, the README steps are
+    complete, and the scan test passes. Checkpoint: the owner reviews a game on his phone.
+
+- [ ] **Task 7: end-of-run review** (opus) needs: Task 3, Task 6 <!-- task id=7 needs=3,6 model=opus -->
+  - Done when: the pre-release-reviewer agent has reviewed this plan's commit range at medium
+    effort, with a second pass over every tracked file for personal detail (the repository is
+    public); real findings are fixed or listed in `docs/open-items.md`, and the docs match the
+    code (wrap-up skill).
