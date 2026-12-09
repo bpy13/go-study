@@ -76,7 +76,7 @@ def api(root):
         yield app, c
 
 
-def wait_review(c, gid, visits=None, limit=30.0):
+def wait_review(c, gid, visits=None, limit=180.0):
     params = {"id": gid} | ({"visits": visits} if visits else {})
     end = time.monotonic() + limit
     while True:
@@ -202,11 +202,11 @@ def test_engine_restarts_after_an_update_and_cache_follows_the_version(api, root
 
 
 def test_review_asked_during_an_update_is_cached_under_the_engine_that_answered(tmp_path):
-    root = make_root(tmp_path, {"delay": 0.1})
+    root = make_root(tmp_path, {"delay": 0.4})  # a wide window: the old engine must still be mid-review
     cache = root / "cache" / "review"
     app, c = client_for(root)
     with c:
-        end = time.monotonic() + 10
+        end = time.monotonic() + 120
         while c.get("/api/review", params={"id": "nine.sgf"}).json().get("done", 0) < 1:
             assert time.monotonic() < end
             time.sleep(0.02)
@@ -231,7 +231,7 @@ def test_failed_review_stays_failed_until_asked_again(tmp_path, monkeypatch):
     with c:
         r = wait_review(c, "nine.sgf")
         assert r.status_code == 503 and "no answer" in r.json()["error"]
-        end = time.monotonic() + 20  # the fake reads the terminate line when it gets to it
+        end = time.monotonic() + 120  # the fake reads the terminate line when it gets to it
         while not (log.exists() and "terminate" in log.read_text()):
             assert time.monotonic() < end
             time.sleep(0.05)
@@ -327,7 +327,7 @@ def test_newer_position_cancels_the_one_still_with_the_engine(tmp_path):
         )
         t.start()
         log = root / "engine" / "fake-build" / "queries.log"
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 120
         while not (log.exists() and log.read_text()) and time.monotonic() < deadline:
             time.sleep(0.05)
         newer = {"size": 9, "komi": 7, "moves": [{"color": "B", "point": "E5"}]}

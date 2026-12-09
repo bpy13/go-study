@@ -11,6 +11,7 @@ from gostudy import katago
 @pytest.mark.skipif(sys.platform != "win32", reason="console windows are a Windows matter")
 def test_engine_starts_with_no_console_window(monkeypatch, tmp_path):
     seen = {}
+    monkeypatch.setattr(katago, "POLITE", True)
 
     class FakePopen:
         pid = 0

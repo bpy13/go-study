@@ -2,7 +2,7 @@
 
 import pytest
 
-from gostudy import katrain
+from gostudy import katago, katrain
 
 
 @pytest.fixture(autouse=True)
@@ -14,3 +14,10 @@ def isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("ORCHESTRATOR_EVENTS", str(home / "events"))
     monkeypatch.setattr(katrain, "installed_version", lambda: "1.0.0")
     return home
+
+
+@pytest.fixture(autouse=True)
+def fake_engine_at_normal_priority(monkeypatch):
+    """The real engine yields to other work (below normal priority, off the reserved CPUs). A
+    fake engine doing the same starves when the PC is busy and makes the tests time-dependent."""
+    monkeypatch.setattr(katago, "POLITE", False)

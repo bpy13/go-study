@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 RESERVED_CPUS = 4  # CPUs 0-3 stay free
+POLITE = True  # engine runs below normal priority and off the reserved CPUs (tests turn it off)
 BENCH_THREADS = "8,16,24"
 BENCH_VISITS = 400
 BENCH_POSITIONS = 5
@@ -47,16 +48,16 @@ def engine_command(build_dir: Path) -> list[str]:
         return [str(posix)]
     fake = build_dir / "katago.py"
     if fake.exists():
-        return [sys.executable, str(fake)]
+        return [sys.executable, "-S", str(fake)]  # the fake needs no site-packages: starts faster
     raise EngineError(f"no katago executable in {build_dir.name}")
 
 
 def _spawn(cmd: list[str], cwd: Path) -> subprocess.Popen:
     # CREATE_NO_WINDOW: started from the windowless server (pythonw), KataGo would otherwise
     # get a console window of its own, and closing that window stops the engine.
-    flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(
-        subprocess, "CREATE_NO_WINDOW", 0
-    )
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if POLITE:
+        flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -68,7 +69,8 @@ def _spawn(cmd: list[str], cwd: Path) -> subprocess.Popen:
         errors="replace",
         creationflags=flags,
     )
-    _keep_off_reserved_cpus(proc.pid)
+    if POLITE:
+        _keep_off_reserved_cpus(proc.pid)
     return proc
 
 
