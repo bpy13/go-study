@@ -1,7 +1,9 @@
 """The review server answers only requests addressed to this PC (Host allow-list, Task 10)."""
 
 import json
+import re
 import socket
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,7 +22,7 @@ ALLOWED = [
     "100.101.102.103:8030",  # a Tailscale address
     "[fd7a:115c:a1e0::1]:8030",  # a Tailscale IPv6 address
     "pc.example.ts.net",  # what `tailscale serve` passes on
-    "pc.example.ts.net:8443",
+    "pc.example.ts.net:8453",
     "pc.example.ts.net.",
 ]
 REFUSED = [
@@ -80,8 +82,20 @@ def test_a_foreign_host_gets_neither_page_nor_api(app):
 
 def test_tailscale_https_name_serves_page_and_still_needs_token(app):
     token = app.state.settings["token"]
-    with TestClient(app, base_url="https://pc.example.ts.net:8443") as c:
+    with TestClient(app, base_url="https://pc.example.ts.net:8453") as c:
         assert c.get("/").status_code == 200
         assert c.get("/api/games").status_code == 401
         ok = c.get("/api/games", headers={"Authorization": f"Bearer {token}"})
     assert ok.status_code == 200 and "games" in ok.json()
+
+
+def test_remote_port_8453():
+    """tools/remote.ps1 defaults to 8453 (not 8443), and README and service.json say the same."""
+    root = Path(__file__).resolve().parent.parent
+    script = (root / "tools" / "remote.ps1").read_text(encoding="utf-8")
+    assert "[int]$Port = 8453" in script
+    assert "$port = $Port" in script
+    assert "8443" not in re.sub(r"-Port 8443.*", "", script)
+    assert json.loads((root / "service.json").read_text())["services"][0]["tailnetPort"] == 8453
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert ":8453/" in readme and ":8443/" not in readme

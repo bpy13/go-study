@@ -3,7 +3,7 @@
   Make the phone page reachable away from home over Tailscale, with https, or turn that off.
 .DESCRIPTION
   Uses `tailscale serve` (private to your own Tailscale devices; never `funnel`, which is public):
-  https on port 8443 of this PC's Tailscale name, passed to the review server on 127.0.0.1:8030.
+  https on port 8453 (the -Port setting) of this PC's Tailscale name, passed to the review server on 127.0.0.1:8030.
   Only this one port is touched: other serve or funnel entries on the PC stay as they are.
   Tailscale keeps the setting across restarts. The page still asks for the access token.
 .EXAMPLE
@@ -11,9 +11,9 @@
   tools\remote.ps1 -Status  # print the address, or say it is off
   tools\remote.ps1 -Off     # turn it off
 #>
-param([switch]$Off, [switch]$Status)
+param([switch]$Off, [switch]$Status, [int]$Port = 8453)
 $ErrorActionPreference = 'Stop'
-$port = 8443
+$port = $Port
 $ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
 if (-not (Test-Path $ts)) { throw 'Tailscale is not installed on this PC (tailscale.com/download), see README' }
 

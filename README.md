@@ -140,12 +140,12 @@ It opens straight on one analysis board, like KaTrain's analysis screen:
 Tailscale gives the phone a private connection to the PC without opening anything to the internet,
 and `tools\remote.ps1` puts the page on https (so Save .sgf can also download to the phone, and the
 page can be installed as an app). It uses `tailscale serve` (only your own Tailscale devices can
-reach it), never `funnel` (public), and only port 8443: other Tailscale settings stay as they are.
+reach it), never `funnel` (public), and only port 8453 (the `-Port` setting of `toolsemote.ps1`): other Tailscale settings stay as they are.
 
 1. The review server must run on the PC (`tools\serve.ps1 -Status`; start it with `tools\serve.ps1`).
 2. Tailscale installed and signed in on the PC (tailscale.com/download). In a PowerShell window in
    the repository folder run `tools\remote.ps1`. It prints
-   `phone page over Tailscale: on. On the phone, with Tailscale on, open https://<PC name>.<tailnet>.ts.net:8443/`.
+   `phone page over Tailscale: on. On the phone, with Tailscale on, open https://<PC name>.<tailnet>.ts.net:8453/`.
    If Tailscale asks you to enable HTTPS certificates, open the link it prints, enable them, and
    run it again.
 3. On the phone: install the Tailscale app, sign in to the same account, and switch it on. The PC
