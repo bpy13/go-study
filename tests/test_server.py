@@ -202,7 +202,7 @@ def test_engine_restarts_after_an_update_and_cache_follows_the_version(api, root
 
 
 def test_review_asked_during_an_update_is_cached_under_the_engine_that_answered(tmp_path):
-    root = make_root(tmp_path, {"delay": 0.4})  # a wide window: the old engine must still be mid-review
+    root = make_root(tmp_path, {"delay": 0.4})  # wide window: old engine still mid-review
     cache = root / "cache" / "review"
     app, c = client_for(root)
     with c:
