@@ -95,7 +95,7 @@ def test_ten_wrong_tokens_block_the_address_for_an_hour(setup):
         assert c.get("/api/games", headers={"X-Token": token}).status_code == 429
         clock.now += 2
         assert c.get("/api/games", headers={"X-Token": token}).status_code == 200
-    with peer(app, "10.9.9.9") as other:  # another address was never blocked
+    with peer(app, "203.0.113.20") as other:  # another address was never blocked
         assert other.get("/api/games", headers={"X-Token": token}).status_code == 200
 
 
@@ -132,11 +132,11 @@ def test_behind_the_funnel_proxy_the_real_address_is_the_last_forwarded_one(setu
 
 def test_forwarded_for_is_ignored_from_a_non_loopback_peer(setup):
     app, _, token = setup
-    with peer(app, "10.9.9.50") as c:
+    with peer(app, "203.0.113.50") as c:
         for _ in range(10):
             c.get("/api/games", headers={"X-Token": "wrong" * 6, "X-Forwarded-For": "8.8.8.8"})
         assert c.get("/api/games", headers={"X-Token": token}).status_code == 429
-    with peer(app, "10.9.9.51") as c:
+    with peer(app, "203.0.113.51") as c:
         r = c.get("/api/games", headers={"X-Token": token, "X-Forwarded-For": "8.8.8.8"})
         assert r.status_code == 200
 
