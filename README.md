@@ -137,7 +137,7 @@ It opens straight on one analysis board, like KaTrain's analysis screen:
 
 ### Away from home (Tailscale Funnel)
 
-`toolsemote.ps1` puts the page on a public https address through `tailscale funnel`, so the phone
+`tools\remote.ps1` puts the page on a public https address through `tailscale funnel`, so the phone
 needs no Tailscale app and no VPN switching, and Save .sgf can also download to the phone and the
 page can be installed as an app. The risk in one sentence: anyone on the internet who finds the
 address sees the token prompt, and the access token is the only lock (ten wrong tokens from one
@@ -147,13 +147,13 @@ address in ten minutes block it for an hour, and each failed attempt is logged i
 
 1. The review server must run on the PC (`tools\serve.ps1 -Status`; start it with `tools\serve.ps1`).
 2. Tailscale installed and signed in on the PC (tailscale.com/download), Funnel allowed for it in the
-   Tailscale admin page. In a PowerShell window in the repository folder run `toolsemote.ps1`. It
+   Tailscale admin page. In a PowerShell window in the repository folder run `tools\remote.ps1`. It
    prints `phone page over the public funnel: on. On the phone (no Tailscale needed), open https://<PC name>.<tailnet>.ts.net:10000/`
    and switches the older tailnet-only route (port 8453) off.
 3. On the phone, in Chrome, open that address, enter the token (the `token` value in `local.json`),
    and install the page as an app.
 
-`toolsemote.ps1 -Status` prints the address; **`toolsemote.ps1 -Off` turns it off** (Tailscale
+`tools\remote.ps1 -Status` prints the address; **`tools\remote.ps1 -Off` turns it off** (Tailscale
 keeps it on across restarts until then). The PC must be on and awake with the server running: a
 sleeping PC does not answer, and nothing here wakes it.
 
