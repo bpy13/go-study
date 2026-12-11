@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Go review</title>
+  <link rel="stylesheet" href="/login.css">
+  <script src="/login.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Go review</h1>
+    <form id="login-form" novalidate>
+      <label for="token-input">Access token</label>
+      <input id="token-input" name="token" type="password" autocomplete="current-password"
+        autocapitalize="none" spellcheck="false" required minlength="20" aria-describedby="login-error">
+      <p id="login-error" role="alert" hidden></p>
+      <button type="submit">Open</button>
+    </form>
+  </main>
+</body>
+</html>

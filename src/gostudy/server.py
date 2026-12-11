@@ -2,8 +2,14 @@
 
     python -m gostudy.server            serve (tools\\serve.ps1 starts it detached)
 
-Every /api request needs the access token from local.json (generated on first start), sent as
-"Authorization: Bearer <token>" or "X-Token: <token>". Game records are read from games/ only.
+Every request but the token prompt (login.html, login.js, login.css, POST /api/login) needs the
+access token from local.json (generated on first start): "Authorization: Bearer <token>",
+"X-Token: <token>" or the cookie the prompt sets. Nothing else is served before that, the page's
+own files included. Ten wrong tokens from one address in ten minutes block it for an hour
+(Limiter); failed attempts are logged (time, address, path, never the token tried).
+Behind `tailscale funnel` the client address is the last X-Forwarded-For entry, read only when
+the request came from this PC's own funnel proxy (a loopback peer). Game records are read from
+games/ only.
 Only requests addressed to this PC are answered (host_allowed): its own name, a loopback,
 home-network or Tailscale address, a Tailscale name (as `tailscale serve` passes it on) or a name
 listed in local.json "allowed_hosts". Others get 421, so a web page elsewhere cannot reach the
@@ -14,6 +20,7 @@ Logs (logs/server.log) name players by initials only and never hold a record's f
 from __future__ import annotations
 
 import argparse
+import collections
 import hmac
 import ipaddress
 import json
@@ -29,8 +36,8 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -125,6 +132,71 @@ def _extra_hosts(settings: dict) -> frozenset[str]:
     return frozenset(_host_name(n) for n in names if isinstance(n, str) and _host_name(n))
 
 
+COOKIE = "gostudy_token"
+# The token prompt: the only files served before the token check.
+LOGIN_FILES = {"/login.html", "/login.js", "/login.css"}
+LOGIN_API = "/api/login"
+
+
+class Limiter:
+    """Lock-out: `limit` wrong tokens from one address within `window` s block it for `block` s."""
+
+    def __init__(self, limit=10, window=600.0, block=3600.0, clock=time.monotonic, cap=10000):
+        self.limit, self.window, self.block, self.clock, self.cap = limit, window, block, clock, cap
+        self.fails: dict[str, collections.deque] = {}
+        self.until: dict[str, float] = {}
+
+    def blocked(self, addr: str) -> bool:
+        end = self.until.get(addr)
+        if end is None:
+            return False
+        if self.clock() >= end:
+            del self.until[addr]
+            return False
+        return True
+
+    def wrong(self, addr: str) -> bool:
+        """Record a wrong token; True when this one blocks the address."""
+        now = self.clock()
+        if len(self.fails) >= self.cap:  # a flood of addresses: forget the oldest
+            self.fails.pop(next(iter(self.fails)), None)
+        q = self.fails.setdefault(addr, collections.deque())
+        q.append(now)
+        while q and now - q[0] > self.window:
+            q.popleft()
+        if len(q) >= self.limit:
+            self.until[addr] = now + self.block
+            del self.fails[addr]
+            return True
+        return False
+
+
+def client_address(request: Request) -> str:
+    """The caller's address. A loopback peer is this PC's funnel proxy (or this PC itself): it
+    passes the real one as the last X-Forwarded-For entry (earlier ones the caller can forge)."""
+    peer = request.client.host if request.client else ""
+    try:
+        local = ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        local = False
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if local and forwarded:
+        last = forwarded.split(",")[-1].strip()
+        try:
+            return str(ipaddress.ip_address(last))
+        except ValueError:
+            pass
+    return peer or "?"
+
+
+def token_given(request: Request) -> str | None:
+    """The token the request carries (header first, then the cookie), None when it has none."""
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.headers.get("x-token") or request.cookies.get(COOKIE) or None
+
+
 class Move(BaseModel):
     color: str = Field(pattern="^[BW]$")
     point: str = Field(pattern="^([A-HJ-T](1[0-9]|[1-9])|pass)$")
@@ -177,24 +249,41 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     app = FastAPI(title="go-study review", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.engine, app.state.reviews, app.state.settings = engine, reviews, settings
 
-    def need_token(request: Request) -> None:
-        given = request.headers.get("x-token", "")
-        auth = request.headers.get("authorization", "")
-        if auth.lower().startswith("bearer "):
-            given = auth[7:].strip()
-        if not hmac.compare_digest(given.encode(), token):
-            raise HTTPException(401, "wrong or missing access token")
+    limiter = Limiter()
+    app.state.limiter = limiter
+
+    def token_state(request: Request) -> str:
+        given = token_given(request)
+        if given is None:
+            return "missing"
+        return "ok" if hmac.compare_digest(given.encode(), token) else "wrong"
 
     extra_hosts = _extra_hosts(settings)
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         t0 = time.monotonic()
+        limiter = app.state.limiter
+        path = request.url.path
         if not host_allowed(request.headers.get("host", ""), extra_hosts):
             log.warning("%s refused: not addressed to this PC", request.method)
             response = JSONResponse({"detail": "unknown host name for this server"}, 421)
+        elif limiter.blocked(addr := client_address(request)):
+            log.warning("blocked address %s: %s %s", addr, request.method, path)
+            response = JSONResponse({"detail": "too many wrong tokens: try again later"}, 429)
         else:
-            response = await call_next(request)
+            state = token_state(request)
+            if state == "ok" or path in LOGIN_FILES or path == LOGIN_API:
+                response = await call_next(request)
+            elif state == "missing" and path in ("/", "/index.html"):
+                response = FileResponse(WEB / "login.html")  # the token prompt, nothing more
+            else:
+                locked = state == "wrong" and limiter.wrong(addr)
+                log.warning(
+                    "failed attempt (%s token): %s %s from %s%s", state, request.method, path,
+                    addr, ", address now blocked" if locked else "",
+                )  # fmt: skip
+                response = JSONResponse({"detail": "wrong or missing access token"}, 401)
         for name, value in PAGE_HEADERS.items():
             response.headers.setdefault(name, value)
         route = request.scope.get("route")
@@ -217,14 +306,31 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
     async def cancelled(request: Request, exc: Cancelled):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
-    auth = [Depends(need_token)]
+    @app.post(LOGIN_API)
+    def login(request: Request):
+        """The token prompt's check: right token, set the cookie that opens the page's files."""
+        given = token_given(request)
+        addr = client_address(request)
+        if given is None or not hmac.compare_digest(given.encode(), token):
+            if given is not None:
+                limiter.wrong(addr)
+            log.warning("failed attempt (login): %s from %s", LOGIN_API, addr)
+            return JSONResponse({"detail": "wrong or missing access token"}, 401)
+        response = JSONResponse({"ok": True})
+        secure = (
+            request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
+        )
+        response.set_cookie(
+            COOKIE, given, max_age=365 * 86400, httponly=True, samesite="strict", secure=secure
+        )
+        return response
 
-    @app.get("/api/games", dependencies=auth)
+    @app.get("/api/games")
     def list_games():
         games, broken = library.scan()
         return {"games": [g.summary() for g in games], "skipped": broken}
 
-    @app.post("/api/games", dependencies=auth)
+    @app.post("/api/games")
     async def add_game(request: Request, name: str = "game.sgf"):
         """Save an SGF sent as the raw request body into games/ (checked first, size-limited)."""
         too_big = HTTPException(
@@ -246,11 +352,11 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         log.info("record added (%d bytes, duplicate=%s)", len(data), already)
         return {"id": gid, "already": already}
 
-    @app.get("/api/game", dependencies=auth)
+    @app.get("/api/game")
     def one_game(id: str):
         return library.get(id).detail()
 
-    @app.get("/api/review", dependencies=auth)
+    @app.get("/api/review")
     def review(id: str, visits: int | None = None, retry: bool = False):
         v = visits or settings["visits"]
         if not 1 <= v <= MAX_VISITS:
@@ -260,7 +366,7 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
             return JSONResponse(out, status_code=503)
         return out
 
-    @app.post("/api/analyze", dependencies=auth)
+    @app.post("/api/analyze")
     def analyze(req: TryRequest):
         game = library.get(req.id)
         for m in req.moves:
@@ -276,7 +382,7 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
-    @app.post("/api/position", dependencies=auth)
+    @app.post("/api/position")
     def position(req: PositionRequest):
         """Analyse the board the phone page is playing on (no record needed)."""
         for p in req.black + req.white:
@@ -292,7 +398,7 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         )  # fmt: skip
         return reviews.position(game, req.visits or settings["try_visits"])
 
-    @app.post("/api/parse", dependencies=auth)
+    @app.post("/api/parse")
     async def parse_sgf(request: Request):
         """Read an SGF sent from the phone without saving it anywhere: the board to open."""
         if int(request.headers.get("content-length") or 0) > records.MAX_BYTES:
@@ -305,11 +411,11 @@ def create_app(root: Path = ROOT, engine: Engine | None = None, warm: bool = Tru
         except records.RecordError as e:
             raise HTTPException(422, str(e)) from None
 
-    @app.get("/api/status", dependencies=auth)
+    @app.get("/api/status")
     def status():
         return {"engine": engine.version, "visits": settings["visits"]}
 
-    # The phone page: static files, no token (they hold no data; every /api call needs it).
+    # The phone page: static files, served only with the token (the middleware checks it).
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app
 

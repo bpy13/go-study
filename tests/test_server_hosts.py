@@ -1,7 +1,6 @@
 """The review server answers only requests addressed to this PC (Host allow-list, Task 10)."""
 
 import json
-import re
 import socket
 from pathlib import Path
 
@@ -89,13 +88,12 @@ def test_tailscale_https_name_serves_page_and_still_needs_token(app):
     assert ok.status_code == 200 and "games" in ok.json()
 
 
-def test_remote_port_8453():
-    """tools/remote.ps1 defaults to 8453 (not 8443), and README and service.json say the same."""
+def test_remote_port_10000():
+    """tools/remote.ps1 defaults to the funnel port 10000 (443 and 8443 are another project's)."""
     root = Path(__file__).resolve().parent.parent
     script = (root / "tools" / "remote.ps1").read_text(encoding="utf-8")
-    assert "[int]$Port = 8453" in script
-    assert "$port = $Port" in script
-    assert "8443" not in re.sub(r"-Port 8443.*", "", script)
-    assert json.loads((root / "service.json").read_text())["services"][0]["tailnetPort"] == 8453
+    assert "[int]$Port = 10000" in script
+    assert "tailscale funnel" in script or "funnel --bg" in script
+    assert json.loads((root / "service.json").read_text())["services"][0]["tailnetPort"] == 10000
     readme = (root / "README.md").read_text(encoding="utf-8")
-    assert ":8453/" in readme and ":8443/" not in readme
+    assert ":10000/" in readme and ":8443/" not in readme

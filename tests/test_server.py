@@ -356,10 +356,14 @@ def test_parse_reads_a_phone_file_without_saving_it(api, root):
 
 
 # -- the phone page ------------------------------------------------------------------------
-def test_phone_page_is_served_without_the_token_with_safe_headers(root):
+def test_phone_page_is_served_only_with_the_token_and_with_safe_headers(root):
     _, c = client_for(root)
-    c.headers.pop("Authorization")
+    token = c.headers.pop("Authorization")[7:]
     with c:
+        assert c.get("/api/games").status_code == 401  # the data needs the token
+        for path in ("/app.js", "/app.css", "/tokens.css", "/icon.svg", "/manifest.webmanifest"):
+            assert c.get(path).status_code == 401, path  # so do the page's own files
+        assert c.post("/api/login", headers={"X-Token": token}).status_code == 200  # sets cookie
         page = c.get("/")
         assert page.status_code == 200 and "<title>Go review</title>" in page.text
         assert "default-src 'self'" in page.headers["content-security-policy"]
@@ -378,7 +382,7 @@ def test_phone_page_is_served_without_the_token_with_safe_headers(root):
         manifest = c.get("/manifest.webmanifest")
         assert manifest.headers["content-type"].startswith("application/manifest+json")
         assert manifest.json()["display"] == "standalone"
-        assert c.get("/api/games").status_code == 401  # the data still needs the token
+        assert c.get("/api/games").status_code == 200  # the cookie opens the data too
 
 
 def test_phone_page_menu_is_short_and_save_asks_for_a_name(root):
@@ -386,6 +390,7 @@ def test_phone_page_menu_is_short_and_save_asks_for_a_name(root):
     different access token" in the menu; Save .sgf asks for the name and saves on the PC."""
     _, c = client_for(root)
     with c:
+        c.headers["X-Token"] = c.headers.pop("Authorization")[7:]
         page = c.get("/").text
         script = c.get("/app.js").text
     for gone in (
